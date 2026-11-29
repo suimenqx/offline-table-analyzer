@@ -286,6 +286,10 @@ Collapsed tables show only the header bar; the data body is hidden. The collapse
 
 After parsing the sources, open **分析规则 → 视图设置** in the sidebar. Click **＋ 新建** beside **启用 JOIN 视图** to start a view. Click **管理** to search, edit, copy, export, delete or import saved definitions in this project.
 
+To start from a preview table, click **关联其他表** in its header. The designer uses that table as the left source, focuses the right-source picker and defaults to keeping all left rows. Choose a right source and adopt a match key to see a sample. The initial selection includes the left match fields, up to three other left fields and up to three supplementary right fields. You can change the name and select more fields before saving. Choose **找左表未匹配记录** to see only left rows with no match.
+
+**保存并查看** opens the new enabled result in the project preview. Use **继续关联** in its header to use that result as the left source for another view. The new draft starts with the upstream view's columns in their existing order. Keep the fields required by the next match in the upstream view. The downstream view can use those fields for matching with its own output selection.
+
 ### 8.1 Sources and match conditions
 
 1. Name the view and choose its left and right sources. A source can be a parsed table or a saved JOIN view. A new view starts with two different sources when available.
@@ -300,8 +304,8 @@ After parsing the sources, open **分析规则 → 视图设置** in the sidebar
    | Semi | One row per matched left row, using the first match for right-side fields |
    | Anti | Each unmatched left row |
 
-3. Pick one field from each source, or choose a pair under **Recommended keys** (推荐关联键). Each suggestion explains the name or value evidence, shared sample values and repeat counts. Applying it fills a compatible condition or adds a new one. Existing complete conditions stay in place. **Match same-name fields** (匹配同名字段) pairs fields by name. All configured pairs must match for a compound key.
-4. Check **Match preview** (匹配预览). It shows output rows, matching pairs and unmatched rows on each side. Repeated keys can produce several matching pairs for one source row.
+3. Pick one field from each source, or choose a pair under **Recommended keys** (推荐关联键). Each suggestion explains the name or value evidence, shared sample values and repeat counts. **采用** uses the pair as the match condition. **试用** replaces the draft conditions and **追加条件** combines the pair with the existing ones. **Match same-name fields** (匹配同名字段) pairs fields by name. All configured pairs must match for a compound key.
+4. Check **Match preview** (匹配预览). It shows the left-side coverage, output rows, matching pairs and unmatched rows from the full sources. It calls out left records with multiple right matches and those matched by keys containing empty values. Check this when the result should contain one row per left record.
 
 ### 8.2 Output fields and order
 
@@ -309,7 +313,7 @@ Search either source by field name and check the fields you need. **Select all**
 
 Choose **左表全部＋右表补充** to select every left field followed by supplementary right fields. Right and Full joins retain every right match key so a right-only row can still be identified. Other join types omit the duplicate right keys. The preset follows changes to the join type and match keys until you customize the selection or its order. **仅选左表** and **仅选右表** select all fields from one source. Presets retain aliases on fields that remain selected.
 
-**Result examples** (结果样例) shows up to five actual output rows in the current column order. The first column identifies matched pairs and unmatched rows. Outer joins include examples of each kind present. Changing an alias or moving a column updates the sample immediately.
+**Result examples** (结果样例) shows up to five actual output rows in the current column order. The first column identifies matched pairs and unmatched rows. Outer joins include examples of each kind present, and a match that expands a left row is included when present. Changing an alias, moving a column or switching the connection type updates the sample from the same scan.
 
 In **Output columns** (输出列), enter a display alias, drag a row or use its arrow buttons to change its position. The remove button drops that field. Expand **Sorting and bulk actions** to move a selected field to either end, show columns from one side, rebuild the left-to-right order or clear selections.
 

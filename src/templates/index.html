@@ -417,12 +417,12 @@
                     <div class="join-type-row">
                         <label for="jeType">连接方式</label>
                         <select id="jeType" aria-describedby="jeTypeHint">
-                            <option value="inner">内连接 · INNER</option>
-                            <option value="left">左连接 · LEFT</option>
-                            <option value="right">右连接 · RIGHT</option>
-                            <option value="full">全连接 · FULL</option>
-                            <option value="semi">半连接 · SEMI</option>
-                            <option value="anti">反连接 · ANTI</option>
+                            <option value="left">保留左表，补充字段 · LEFT</option>
+                            <option value="anti">找左表未匹配记录 · ANTI</option>
+                            <option value="inner">只看匹配记录 · INNER</option>
+                            <option value="right">保留右表全部记录 · RIGHT</option>
+                            <option value="full">保留两表全部记录 · FULL</option>
+                            <option value="semi">匹配的左表记录只显示一次 · SEMI</option>
                         </select>
                         <span id="jeTypeHint"></span>
                     </div>
@@ -439,6 +439,7 @@
                 </section>
                 <section class="join-section">
                     <h3>选择输出字段</h3>
+                    <p id="jeQuickHint" class="muted" hidden>选定匹配字段后先显示少量列。勾选下方字段可补充更多列。</p>
                     <div class="join-presets" role="group" aria-label="快速选列">
                         <button class="sm tonal" id="jePresetEnrich">左表全部＋右表补充</button>
                         <button class="sm" id="jePresetLeft">仅选左表</button>

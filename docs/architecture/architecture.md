@@ -147,6 +147,10 @@ For draft repair, `TableRegistry.describeSource` returns the headers of a raw ta
 
 Store plans a view edit against the active project so cycle and budget checks use the same source references and enabled names as the final transition. Store also maintains per-card JOIN settings and enumerates downstream views for rename and removal. The designer waits for the workspace write before reporting a successful save. These operations use the existing schema 22 fields.
 
+The preview table header opens a contextual draft in JoinEditor with the current raw table or saved view as its left source. The editor saves through the existing view upsert. App uses the preview table selector and focuses the saved result when it renders. Continuing from a result creates another ordinary saved view that references the upstream view.
+
+TableRegistry routes a draft's equality-key inspection to Joiner in the active query context. A full-source scan counts left coverage, multiple matches and matches on keys containing empty values. It retains bounded sample groups for each output kind. JoinEditor reuses the inspection for the same sources, conditions and project revision, including pending requests. Changing the connection type selects the applicable counts and samples, and changing projection updates the same samples.
+
 ### Cross-card JOIN editor catalog (2026-11-23)
 
 **Decision:** TableRegistry retains only source-versioned table names and headers for parsed cards, then calls the existing pure `QueryService.computePool` contract to expose the current project table catalog to JoinEditor. This keeps card order, visibility and same-name structure rules identical to Worker execution without adding row data to the catalog; background sessions keep full rows in the Worker.

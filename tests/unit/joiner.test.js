@@ -163,6 +163,39 @@ describe('Joiner.stats', () => {
 });
 
 describe('JOIN designer assistance', () => {
+  it('reports left coverage, expansion and blank-key matches from a single inspection', () => {
+    const tables = [
+      {name:'L', headers:['id','value'], rows:[['1','one'],['1','two'],['','blank'],['003','padded'],['4','four']]},
+      {name:'R', headers:['id','name'], rows:[['1','A'],['1','B'],['','blank'],['3','three'],['4','four']]},
+    ];
+    const inspection = Joiner.inspect(tables, cfg(), [], [], {samples:true});
+    const expected = {inner:6,left:7,right:7,full:8,semi:4,anti:1};
+    for(const [type, outRows] of Object.entries(expected)) {
+      const stats = Joiner.summarizeInspection(inspection,type);
+      assert.equal(stats.outRows, outRows);
+      assert.equal(stats.leftMatched, 4);
+      assert.equal(stats.leftMultiple, 2);
+      assert.equal(stats.blankMatched, 1);
+      const config = {...cfg(type),select:'left.value,right.name'};
+      const sample = Joiner.projectSample(stats.sample,config.select);
+      const result = Joiner.run(tables,config);
+      assert.equal(sample.rows.length, Math.min(outRows,5));
+      for(const row of sample.rows) assert.ok(result.rows.some(saved => JSON.stringify(saved) === JSON.stringify(row.cells)));
+    }
+  });
+
+  it('includes a representative expansion even when it follows the first five matches', () => {
+    const left = Array.from({length:7}, (_,i) => [String(i),String(i)]);
+    const right = [...left, ['6','duplicate']];
+    const tables = [
+      {name:'L', headers:['id','value'], rows:left},
+      {name:'R', headers:['id','name'], rows:right},
+    ];
+    const stats = Joiner.stats(tables,cfg('left'),[],[],{samples:true});
+    const sample = Joiner.projectSample(stats.sample,'left.value,right.name');
+    assert.deepEqual(sample.rows.filter(row => row.matchCount === 2).map(row => row.cells[0]), ['6']);
+  });
+
   it('ranks a foreign key ahead of a shared constant and explains sampled duplicates', () => {
     const tables = [
       {name:'订单', headers:['客户ID','状态','数量'], rows:[[0,'开',1],[2,'开',2],[2,'开',1]]},

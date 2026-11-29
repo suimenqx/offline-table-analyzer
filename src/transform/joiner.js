@@ -187,9 +187,18 @@ const Joiner = {
     },
     projectSample(sample, select) {
         const output = projection(this.buildSelectTokens(select), indexHeaders(sample.leftHeaders), indexHeaders(sample.rightHeaders));
-        return {headers:output.headers, rows:sample.pairs.map(pair => ({kind:pair.kind, cells:output.cells(pair)}))};
+        const rows = sample.pairs.map(pair => {
+            const row = {kind:pair.kind,cells:output.cells(pair)};
+            if(pair.matchCount > 1) row.matchCount = pair.matchCount;
+            return row;
+        });
+        return {headers:output.headers,rows};
     },
     stats(rawTables, cfg, views=[], stack=[], {samples=false}={}) {
+        const inspection = this.inspect(rawTables,cfg,views,stack,{samples});
+        return inspection && this.summarizeInspection(inspection,cfg.type);
+    },
+    inspect(rawTables, cfg, views=[], stack=[], {samples=false}={}) {
         const L = this.resolve(cfg.left, rawTables, views, stack);
         const R = this.resolve(cfg.right, rawTables, views, stack);
         if(!L || !R) return null;
@@ -205,10 +214,14 @@ const Joiner = {
         let matched = 0;
         let leftMatched = 0;
         let leftOnly = 0;
+        let leftMultiple = 0;
+        let blankMatched = 0;
+        let firstExpansion;
         const leftKeys = new Set();
         const lMap = new Map(L.headers.map((h,i)=>[h,i]));
-        const examples = {matched:[], leftOnly:[], rightOnly:[]};
+        const examples = {matched:[], semi:[], leftOnly:[], rightOnly:[]};
         const leftFields = pairs.map(p => p[0]);
+        const leftIndexes = leftFields.map(field => lMap.get(field));
         L.rows.forEach((lr, index) => {
             const k = this.compositeKey(lr, lMap, leftFields);
             leftKeys.add(k);
@@ -216,42 +229,64 @@ const Joiner = {
             if(matches) {
                 matched += matches.length;
                 leftMatched++;
-                if(samples && cfg.type !== 'anti') {
-                    const count = Math.min(SAMPLE_ROWS - examples.matched.length, cfg.type === 'semi' ? 1 : matches.length);
-                    for(let i = 0; i < count; i++) examples.matched.push({l:lr, r:matches[i], kind:'matched', index});
+                if(matches.length > 1) leftMultiple++;
+                if(samples) {
+                    if(leftIndexes.some(i => lr[i] == null || lr[i] === '')) blankMatched++;
+                    const count = Math.min(SAMPLE_ROWS - examples.matched.length,matches.length);
+                    if(!count && examples.semi.length === SAMPLE_ROWS && (firstExpansion || matches.length === 1)) return;
+                    const first = {l:lr,r:matches[0],kind:'matched',index,matchCount:matches.length};
+                    if(examples.semi.length < SAMPLE_ROWS) examples.semi.push(first);
+                    if(matches.length > 1 && !firstExpansion) firstExpansion = first;
+                    if(count) examples.matched.push(first);
+                    for(let i = 1; i < count; i++) examples.matched.push({...first,r:matches[i]});
                 }
             } else {
                 leftOnly++;
-                if(samples && examples.leftOnly.length < SAMPLE_ROWS && ['left','full','anti'].includes(cfg.type)) {
+                if(samples && examples.leftOnly.length < SAMPLE_ROWS) {
                     examples.leftOnly.push({l:lr, r:null, kind:'leftOnly', index});
                 }
             }
         });
         let rightOnly = 0;
         rIdx.forEach((rows, k) => { if(!leftKeys.has(k)) rightOnly += rows.length; });
+        const result = {matched,leftMatched,leftOnly,rightOnly,leftRows:L.rows.length,rightRows:R.rows.length,leftMultiple,blankMatched};
+        if(samples) {
+            for(let i = 0; rightOnly && i < R.rows.length && examples.rightOnly.length < SAMPLE_ROWS; i++) {
+                const row = R.rows[i];
+                if(!leftKeys.has(this.compositeKey(row,rMap,rightFields))) {
+                    examples.rightOnly.push({l:null,r:row,kind:'rightOnly',index:L.rows.length + i});
+                }
+            }
+            result.examples = {...examples,firstExpansion,leftHeaders:L.headers,rightHeaders:R.headers};
+        }
+        return result;
+    },
+    summarizeInspection(inspection, type) {
+        const {matched,leftMatched,leftOnly,rightOnly,leftRows,rightRows,leftMultiple,blankMatched,examples} = inspection;
         const outRows = ({
             left:matched + leftOnly,
             right:matched + rightOnly,
             full:matched + leftOnly + rightOnly,
             semi:leftMatched,
             anti:leftOnly
-        })[cfg.type] ?? matched;
-        const result = { matched, leftOnly, rightOnly, outRows, leftRows: L.rows.length, rightRows: R.rows.length };
-        if(samples) {
-            if(rightOnly && ['right','full'].includes(cfg.type)) {
-                for(let i = 0; i < R.rows.length && examples.rightOnly.length < SAMPLE_ROWS; i++) {
-                    const r = R.rows[i];
-                    if(!leftKeys.has(this.compositeKey(r, rMap, rightFields))) {
-                        examples.rightOnly.push({l:null, r, kind:'rightOnly', index:L.rows.length + i});
-                    }
-                }
-            }
-            // Reserve a place for each present kind, then fill in result order.
-            const groups = Object.values(examples).filter(group => group.length);
+        })[type] ?? matched;
+        const result = {matched,leftOnly,rightOnly,outRows,leftRows,rightRows};
+        if(examples) {
+            const matches = type === 'semi' ? examples.semi : examples.matched;
+            const groups = [
+                type === 'anti' ? [] : matches,
+                ['left','full','anti'].includes(type) ? examples.leftOnly : [],
+                ['right','full'].includes(type) ? examples.rightOnly : []
+            ];
+            // Reserve each present kind and prefer a representative expanded match.
+            const reserved = groups.map(group => group[0]);
+            if(type !== 'anti' && type !== 'semi' && examples.firstExpansion) reserved[0] = examples.firstExpansion;
+            const required = reserved.filter(Boolean);
             const byIndex = (a,b) => a.index - b.index;
-            const extra = groups.flatMap(group => group.slice(1)).sort(byIndex);
-            const picked = groups.map(group => group[0]).concat(extra.slice(0, SAMPLE_ROWS - groups.length)).sort(byIndex);
-            result.sample = {leftHeaders:L.headers, rightHeaders:R.headers, pairs:picked};
+            const extra = groups.flat().filter(pair => !required.includes(pair)).sort(byIndex);
+            const picked = [...required,...extra.slice(0,SAMPLE_ROWS - required.length)].sort(byIndex);
+            result.sample = {leftHeaders:examples.leftHeaders,rightHeaders:examples.rightHeaders,pairs:picked};
+            Object.assign(result,{leftMatched,leftMultiple,blankMatched});
         }
         return result;
     },

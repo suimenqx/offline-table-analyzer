@@ -201,6 +201,10 @@ const TableRegistry = {
         if(this.isBackground()) return BackgroundService.stats(this.getBackgroundInput(),cfg,samples);
         return Joiner.stats(this.getQueryTables(),cfg,Store.getViews(),[],{samples});
     },
+    inspectJoin(cfg) {
+        if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',this.getBackgroundInput(),cfg);
+        return Joiner.inspect(this.getQueryTables(),cfg,Store.getViews(),[],{samples:true});
+    },
     checkViewBudget(enabledViews, globalViews=Store.getViews(), known={}) {
         const input = this.isBackground() ? this.getBackgroundInput() : {rawTables:this.getQueryTables(), ui:Store.getActiveUI()};
         input.globalViews = globalViews;

@@ -16,9 +16,10 @@ const TableBuilder = {
         for(const header of ['匹配情况', ...headers]) addHeading(head, header, 'col');
         const body = table.createTBody();
         const kinds = {matched:'已匹配', leftOnly:'仅左表', rightOnly:'仅右表'};
-        for(const {kind,cells} of rows) {
+        for(const {kind,matchCount,cells} of rows) {
             const tr = body.insertRow();
-            addHeading(tr,kinds[kind],'row');
+            const label = matchCount > 1 ? `已匹配（${matchCount.toLocaleString('zh-CN')} 条）` : kinds[kind];
+            addHeading(tr,label,'row');
             for(const value of cells) tr.insertCell().textContent = value;
         }
         return table;

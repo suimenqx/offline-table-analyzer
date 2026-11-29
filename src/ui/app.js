@@ -244,7 +244,13 @@ const App = {
                 this.renderTabs();
                 this.loadDoc();
             });
-            document.addEventListener('ota:joinChanged', () => {
+            document.addEventListener('ota:joinChanged', event => {
+                const focusView = event.detail?.focusView;
+                if(focusView && Store.getDocument()) {
+                    const name = `JOIN:${focusView}`;
+                    this._joinFocus = {name,cardId:Store.getDocument().id};
+                    dispatch('ui:set',{key:'previewTable',value:name});
+                }
                 this.updSelects();
                 this.updChips();
                 this.requestRender();
@@ -1367,6 +1373,9 @@ validflag Time      Level   Message                 Code
     },
 
     renderPreviewContent(div, processedOverride) {
+        const focusedJoin = document.activeElement?.dataset?.joinFocus;
+        const pendingJoin = this._joinFocus?.cardId === Store.getDocument()?.id ? this._joinFocus : null;
+        this._joinFocus = pendingJoin;
         div.innerHTML = '';
         this.rendered = []; Select.clear();
         TableRegistry.setPreview([]);this.updateWorkspaceSummary();
@@ -1421,6 +1430,8 @@ validflag Time      Level   Message                 Code
         const tablesToRender = singleTableView
             ? processedTables.filter(({table}) => table.name === activeTableName).slice(0, 1)
             : processedTables;
+        const joinSources = new Set(TableRegistry.getAvailableTables());
+        let joinHeader;
 
         tablesToRender.forEach(({table:t, res, tIdx}) => {
             const colFilters = (ui.columnFilters && ui.columnFilters[t.name]) || {};
@@ -1429,6 +1440,11 @@ validflag Time      Level   Message                 Code
 
             const card = createEl('div', 'table-container');
             const meta = createEl('div', 'table-meta');
+            if(t.isView && t.name === (pendingJoin?.name || focusedJoin)) {
+                meta.tabIndex = -1;
+                meta.dataset.joinFocus = t.name;
+                joinHeader = meta;
+            }
             meta.ondblclick = () => this.toggleTableCollapse(t.name);
             const nameSpan = createEl('span', 'table-title');
             nameSpan.textContent = t.name;
@@ -1467,6 +1483,14 @@ validflag Time      Level   Message                 Code
             collapseBtn.onclick = event => { event.stopPropagation(); this.toggleTableCollapse(t.name); };
             meta.appendChild(tableActions);
             const mode = this.getTablePreviewMode(t.name);
+            const joinSource = t.isView ? t.name.slice('JOIN:'.length) : t.name;
+            if(joinSources.size > 1 && joinSources.has(joinSource)) {
+                const button = createEl('button', 'sm table-join-action');
+                button.type = 'button';
+                button.textContent = t.isView ? '继续关联' : '关联其他表';
+                button.onclick = event => { event.stopPropagation(); JoinEditor.openFrom(joinSource,t.isView); };
+                tableActions.appendChild(button);
+            }
             this.appendPreviewModeToggle(tableActions, t.name, mode);
             tableActions.appendChild(collapseBtn);
             card.appendChild(meta);
@@ -1507,6 +1531,13 @@ validflag Time      Level   Message                 Code
             }
             div.appendChild(card);
         });
+        if(joinHeader && !ModalController.activeContainer) {
+            joinHeader.focus({preventScroll:true});
+            if(joinHeader.dataset.joinFocus === pendingJoin?.name) {
+                this._joinFocus = null;
+                joinHeader.scrollIntoView({block:'nearest'});
+            }
+        }
     },
 
 

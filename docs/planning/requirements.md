@@ -136,7 +136,8 @@ The [2026-10-24 sidebar baseline](../testing/sidebar-simplification-baseline.md)
 - Duplicate output headers are normalized via `TableUtils.ensureUniqueHeaders`.
 - Dependency cycles are detected via DFS graph traversal before save.
 - All six JOIN types implemented: Inner, Left, Right, Full, Semi, Anti.
-- Key suggestions use field names and sampled values. Applying a suggestion preserves existing complete conditions. The designer reports full match counts and projects up to five actual output rows using the selected fields, order and aliases.
+- Key suggestions use field names and sampled values. Trying a key replaces draft conditions, while appending one retains them. The designer reports full-source coverage, multiple matches and matches on keys containing empty values. It projects up to five actual output rows using the selected fields, order and aliases.
+- A contextual draft uses the current preview table as its left source and defaults to retaining its rows. Saving and enabling focuses the result. Starting from a saved result creates a chained view through the same designer.
 - The enrichment preset keeps every right-side key for Right and Full JOINs so right-only records retain their identifiers. Manually chosen fields and order take precedence.
 - A project view rename updates source references, enabled names and per-card JOIN settings atomically. Single and batch deletion disclose transitive dependents and retain their definitions disabled.
 
