@@ -91,6 +91,55 @@ describe('bounded automatic detection',()=>{
     }
   });
 
+  it('separates copied CLI blocks with different validflag columns, even without table names',()=>{
+    const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
+    const input=[
+      'validflag  ID     Name',
+      '1          001    Relay  Controller  Plus',
+      'validflag  OrderID  ItemID  Qty',
+      '1          101      001     2',
+      '',
+      'validflag   OrderID   ItemID   Qty',
+      '0           102       001      3'
+    ].join('\r\n');
+    const expected=[
+      {name:'T1',headers:['validflag','ID','Name'],rows:[['1','001','Relay  Controller  Plus']]},
+      {name:'T2',headers:['validflag','OrderID','ItemID','Qty'],rows:[['1','101','001','2'],['0','102','001','3']]}
+    ];
+    for(const format of ['auto','cli-table-data']) {
+      const result=ImportEngine.parse(input,{format});
+      assert.equal(result.format,'cli-table-data');
+      assert.deepEqual(result.tables.map(({name,headers,rows})=>({name,headers,rows})),expected);
+      assert.deepEqual(result.diagnostics,[]);
+    }
+  });
+
+  it('separates consecutive CLI commands whose headers follow output separators',()=>{
+    const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
+    const input=[
+      'switch# show table-data Inventory',
+      '-------- results --------',
+      'validflag ID Name',
+      '1 001 Alice',
+      '',
+      '[node,1] show table-data Orders --fields "ItemID,Qty"',
+      '-------- results --------',
+      '',
+      'validflag ItemID Qty',
+      '1 001 2'
+    ].join('\n');
+    const expected=[
+      {name:'Inventory',headers:['validflag','ID','Name'],rows:[['1','001','Alice']]},
+      {name:'Orders',headers:['validflag','ItemID','Qty'],rows:[['1','001','2']]}
+    ];
+    for(const format of ['auto','cli-table-data']) {
+      const result=ImportEngine.parse(input,{format});
+      assert.equal(result.format,'cli-table-data');
+      assert.deepEqual(result.tables.map(({name,headers,rows})=>({name,headers,rows})),expected);
+      assert.deepEqual(result.diagnostics,[]);
+    }
+  });
+
   it('uses a legacy command prefix with a following flag header to identify a whole CLI block',()=>{
     const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
     const input='switch# table-data Inventory\nvalidflag ID Name\n1 001 Alice';

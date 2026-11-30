@@ -106,6 +106,37 @@ test('旧版命名 CLI 选段保留两张原表与完整记录', async ({page}) 
   await expect(input).toHaveValue(text);
 });
 
+test('同一卡片粘贴两段 CLI 命令输出后分别显示两张表', async ({page, context}) => {
+  const text = [
+    'switch# show table-data Inventory',
+    '-------- results --------',
+    'validflag ID Name',
+    '1 001 Alice',
+    '',
+    '[node,1] show table-data Orders',
+    '-------- results --------',
+    'validflag OrderID ItemID Qty',
+    '1 101 001 2'
+  ].join('\n');
+  const input = page.locator('#rawInput');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:new URL(page.url()).origin});
+  await page.evaluate(value => navigator.clipboard.writeText(value), text);
+  await input.click();
+  await input.press('Control+V');
+  await page.locator('#parseBtn').click();
+
+  await expect(activeCard(page).locator('.data-card-summary')).toContainText('CLI table-data · 2 表 · 2 行');
+  const tables = page.locator('#previewArea .table-container');
+  await expect(tables).toHaveCount(2);
+  await expect(tables.nth(0)).toContainText('Inventory');
+  await expect(tables.nth(0).locator('thead .th-label')).toHaveText(['validflag','ID','Name']);
+  await expect(tables.nth(0).locator('tbody').getByRole('cell')).toHaveText(['1','001','Alice']);
+  await expect(tables.nth(1)).toContainText('Orders');
+  await expect(tables.nth(1).locator('thead .th-label')).toHaveText(['validflag','OrderID','ItemID','Qty']);
+  await expect(tables.nth(1).locator('tbody').getByRole('cell')).toHaveText(['1','101','001','2']);
+  await expect(input).toHaveValue(text);
+});
+
 test('候选详情可选查看，关闭后仍保留预览区的就地选择', async ({page}) => {
   await page.locator('#rawInput').fill(formatTieText);
   await page.locator('#parseBtn').click();
