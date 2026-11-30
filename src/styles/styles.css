@@ -251,6 +251,19 @@
         .meta-tag { background: rgba(15, 23, 42, 0.04); padding: 4px 8px; border-radius: 999px; font-size: 11px; color: var(--text-mid); }
         .table-meta-actions { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
         .table-join-action { white-space: nowrap; }
+        .join-scope { margin:6px 0 10px; font-size:12px; }
+        #jeKeySearch { margin:10px 0 5px; }
+        #jeSameNames, #jeUpstreamRepair, #jeDiagnosticControls { margin-top:10px; }
+        #jeSameNameFields, #jeBudgetViewList { display:flex; flex-wrap:wrap; gap:6px 12px; margin:6px 0; }
+        #jeSameNameFields label, #jeBudgetViewList label { display:inline-flex; align-items:center; gap:4px; }
+        #jeUpstreamRepair { display:flex; flex-wrap:wrap; gap:6px; }
+        #jeUpstreamRepair button { white-space:normal; max-width:100%; height:auto; overflow-wrap:anywhere; }
+        #jeDiagnosticKind { margin-top:5px; color:var(--text-strong); }
+        #jeRenameImpact, #jeBudgetMessage { white-space:pre-line; overflow-wrap:anywhere; }
+        #jeBudgetNotice button, #jeRetry, #jeUndoKey { margin-top:6px; }
+        #jeUpstreamRepair[hidden], #jeImpactChoice[hidden] { display:none; }
+        .join-export-issues { overflow-wrap:anywhere; padding-inline-start:22px; }
+        .join-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
         .table-collapse-toggle { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; color: var(--text-mid); }
         .table-collapse-toggle:hover { background: var(--bg-hover); border-color: var(--border); color: var(--text-strong); }
         .collapse-chevron { width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); transition: transform .12s ease; }

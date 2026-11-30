@@ -222,23 +222,27 @@ for (const sample of cases) {
 
           await phase('join-200k-records', async () => {
             await page.locator('#globalFilter').fill('');
-            await page.locator('#manageViewsBtn').click();
-            await page.locator('#jeAddNew').click();
-            await page.locator('#jeName').fill('BenchmarkJoin');
-            await page.locator('#jeLeftTable').selectOption('Wide');
-            await page.locator('#jeRightTable').selectOption('Lookup');
-            await page.locator('.je-rel-l').selectOption('Bucket');
-            await page.locator('.je-rel-r').selectOption('Bucket');
-            await page.locator('#jeLList input[value="ID"]').check();
-            await page.locator('#jeRList input[value="Label"]').check();
-            await page.locator('#jeSave').click();
-            await page.locator('#viewsTrigger').click();
-            await page.locator('#modalOverlay .checkbox-row input[value="BenchmarkJoin"]').check();
-            await page.locator('#saveMod').click();
-            await page.locator('#previewTableSelect').selectOption('JOIN:BenchmarkJoin');
+            await wideCard.getByRole('button',{name:'关联其他表'}).click();
+            const editor = page.locator('#joinModal');
+            const timing = {phase:'join-designer'};
+            let started = performance.now();
+            await editor.getByLabel('右表',{exact:true}).selectOption('Lookup');
+            const candidate = editor.getByRole('button',{name:'采用 Bucket = Bucket',exact:true});
+            await expect(candidate).toBeVisible();
+            timing.suggestionsMs = performance.now() - started;
+            started = performance.now();
+            await candidate.click();
+            await expect(editor.locator('#jePreview')).toContainText('200,000');
+            await expect(editor.getByRole('table',{name:'JOIN 结果样例'})).toContainText('Label1_a');
+            timing.previewMs = performance.now() - started;
+            await editor.getByLabel('视图名称').fill('BenchmarkJoin');
+            started = performance.now();
+            await editor.getByRole('button',{name:'保存并查看'}).click();
             const joined = page.locator('#previewArea .table-container').filter({ hasText: 'JOIN:BenchmarkJoin' });
             await expect(joined.locator('.meta-tag').filter({ hasText: /^Show:/ })).toHaveText('Show: 200000');
             await expect(joined).toContainText('Label1_a');
+            timing.savedResultMs = performance.now() - started;
+            report.observations.push(timing);
             expect(await joined.locator('tbody tr').count()).toBe(100);
           });
           await phase('second-document-file-import', async () => {

@@ -2,6 +2,43 @@ import { describe, it, beforeEach } from 'node:test';
 import { strict as assert } from 'node:assert/strict';
 import { loadModules } from '../helpers/load-modules.mjs';
 
+it('rejects broken JOIN fields and source references before Excel, with explicit partial output', () => {
+  const {OTA} = loadModules(['query-service']);
+  const {QueryService} = OTA.require('query-service');
+  const rawTables = [{name:'T',headers:['id'],rows:[['1']]}];
+  const base = {view:'Base',left:'T',right:'T',type:'left',on:'id=id',select:'left.id'};
+  const final = {view:'Final',left:'Base',right:'T',type:'left',on:'id=id',select:'left.old'};
+  const input = {rawTables,globalViews:[base,final],ui:{enabledViews:['Base','Final']}};
+  for(const mode of ['full','preview']) {
+    assert.throws(() => QueryService.getExportTables(input,mode), /Final.*old/);
+    assert.deepEqual(QueryService.getExportTables(input,mode,{omitViews:['Final']}).map(t=>t.name),['T','JOIN:Base']);
+  }
+  assert.deepEqual(QueryService.getExportTables(input,'preview',{table:'JOIN:Base'}).map(t=>t.name),['JOIN:Base']);
+  assert.throws(() => QueryService.getExportTables({...input,rawTables:[]},'full'), /Base.*来源/);
+});
+
+it('reuses a shared upstream within the same query snapshot and recomputes on new rows', t => {
+  const {OTA} = loadModules(['query-service']);
+  const {QueryService} = OTA.require('query-service');
+  const {Joiner} = OTA.require('joiner');
+  const run = Joiner.run;
+  const executed = [];
+  t.mock.method(Joiner,'run',function(raw,cfg,...rest) {
+    executed.push(cfg.view);
+    return run.call(this,raw,cfg,...rest);
+  });
+  const rawTables = [{name:'T',headers:['id'],rows:[['1']]}];
+  const base = {view:'Base',left:'T',right:'T',type:'left',on:'id=id',select:'left.id'};
+  const final = {...base,view:'Final',left:'Base',right:'Base'};
+  const input = {rawTables,globalViews:[base,final],ui:{enabledViews:['Base','Final']}};
+  QueryService.getPreview(input);
+  QueryService.getExportTables(input,'full');
+  assert.deepEqual(executed,['Base','Final']);
+  const changed = {...input,rawTables:[{...rawTables[0],rows:[['2']]}]};
+  assert.deepEqual(QueryService.getExportTables(changed,'full').at(-1).rows,[['2']]);
+  assert.deepEqual(executed,['Base','Final','Base','Final']);
+});
+
 const { OTA } = loadModules([], {});
 const { QueryService } = OTA.require('query-service');
 

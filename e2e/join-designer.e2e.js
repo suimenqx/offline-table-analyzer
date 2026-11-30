@@ -73,9 +73,11 @@ test('enrich the current table, inspect coverage and continue through a third ta
   await page.locator('#rawInput').fill(JSON.stringify({...input,Enriched:[namesake]}));
   await page.locator('#parseBtn').click();
   await expect(tableHeader.filter({has:page.getByText('Enriched',{exact:true})})).toBeVisible();
+  await expect(final.getByText('Other',{exact:true})).toHaveCount(0);
+  await expect(final.getByText('Ada',{exact:true}).first()).toBeVisible();
   await enriched.getByRole('button',{name:'继续关联'}).click();
-  await expect(page.locator('#toast')).toContainText('与原始表同名');
-  await expect(editor).toBeHidden();
+  await expect(editor.getByLabel('左表',{exact:true})).toHaveValue('JOIN:Enriched');
+  await expect(editor.getByLabel('左表',{exact:true}).locator('option:checked')).toContainText('Enriched');
 });
 
 test('try a replacement key, show blank matches, and find unmatched rows', async ({page}) => {
@@ -102,7 +104,12 @@ test('try a replacement key, show blank matches, and find unmatched rows', async
   await editor.getByRole('button',{name:'试用 customer_id = customer_id',exact:true}).click();
   await expect(editor.locator('.je-rel-l')).toHaveCount(1);
   await expect(editor.locator('#jePreview')).toContainText('1 条左表记录通过含空值的键匹配');
+  await editor.getByRole('button',{name:'恢复上组条件'}).click();
+  await expect(editor.getByLabel('条件 1 左表字段')).toHaveValue('status');
+  await editor.getByRole('button',{name:'试用 customer_id = customer_id',exact:true}).click();
   await editor.getByLabel('连接方式').selectOption('anti');
+  await editor.getByLabel('查看异常键').selectOption('blank');
+  await expect(editor.getByRole('table',{name:'JOIN 异常键样例'}).locator('tbody tr')).toHaveCount(1);
   const sample = editor.getByRole('table',{name:'JOIN 结果样例'});
   await expect(sample.locator('tbody tr')).toHaveCount(1);
   await expect(sample.getByText('C3',{exact:true})).toBeVisible();
@@ -111,6 +118,56 @@ test('try a replacement key, show blank matches, and find unmatched rows', async
   const result = page.getByRole('table',{name:'JOIN:Orders · Customers 列表头预览'});
   await expect(result.locator('tbody tr')).toHaveCount(1);
   await expect(result.getByText('C3',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'只看此结果'}).click();
+  await expect(page.locator('#previewArea .table-container')).toHaveCount(1);
+  await page.getByRole('button',{name:'返回全部表'}).click();
+  await expect(page.locator('#previewArea .table-container')).toHaveCount(3);
+});
+
+test('repair a missing intermediate key and return to the current draft', async ({page}) => {
+  await page.goto('/index.html');
+  await page.locator('#autoParseToggle').uncheck();
+  await page.locator('#rawInput').fill(JSON.stringify({
+    Orders:[{customer_id:'C1',order:'O1'}],
+    Customers:[{customer_id:'C1',name:'Ada',region_id:'R1'}],
+    Regions:[{region_id:'R1',owner:'Lee'}]
+  }));
+  await page.locator('#parseBtn').click();
+  await expect(page.locator('#datasetSummary')).toContainText('3 表');
+  await page.evaluate(() => {
+    const {Store}=OTA.require('store');
+    Store.transition('view:upsert',{view:{view:'Enriched',left:'Orders',right:'Customers',type:'left',on:'customer_id=customer_id',
+      select:'left.order,right.name'}});
+    Store.transition('view:setEnabled',{enabledViews:['Enriched']});
+  });
+  await page.getByRole('button',{name:'继续关联'}).click();
+  const editor = page.locator('#joinModal');
+  await editor.getByLabel('搜索来源表和视图').fill('Regions');
+  await editor.getByLabel('右表',{exact:true}).selectOption('Regions');
+  await editor.getByLabel('视图名称').fill('My draft');
+  await editor.getByRole('button',{name:'补入上游字段 Customers.region_id'}).click();
+  await expect(editor.getByLabel('视图名称')).toHaveValue('Enriched');
+  await editor.getByRole('button',{name:'保存视图',exact:true}).click();
+  await expect(editor.getByLabel('视图名称')).toHaveValue('My draft');
+  await expect(editor.getByLabel('右表',{exact:true})).toHaveValue('Regions');
+  await editor.getByRole('button',{name:'采用 region_id = region_id',exact:true}).click();
+  await editor.getByRole('button',{name:'保存并查看'}).click();
+  await expect(page.getByRole('table',{name:'JOIN:My draft 列表头预览'})).toContainText('Lee');
+});
+
+test('shows downstream field impact before saving the upstream change', async ({page}) => {
+  const base = {view:'Report',left:'Customers',right:'Orders',type:'inner',on:'ID=ID',select:'left.ID,left.Name as Customer'};
+  const downstream = {view:'Final',left:'Report',right:'Orders',type:'left',on:'ID=ID',select:'left.Customer'};
+  const editor = await editSavedView(page,base,[downstream]);
+  await page.evaluate(() => OTA.require('store').Store.transition('view:setEnabled',{enabledViews:['Final']}));
+  await editor.getByLabel('Customers.Name 的输出别名').fill('Client');
+  await expect(editor.locator('#jeRenameImpact')).toContainText(/Final.*Customer/);
+  await expect(editor.locator('#jeSave')).toBeDisabled();
+  await editor.getByLabel('保存并停用受影响的下游视图').check();
+  await editor.locator('#jeSave').click();
+  await expect(editor).toBeHidden();
+  expect(await page.evaluate(() => ({views:OTA.require('store').Store.getViews().map(v=>v.view),
+    enabled:OTA.require('store').Store.getEnabledViews()}))).toEqual({views:['Report','Final'],enabled:[]});
 });
 
 test('save and focus the contextual result in Worker single-table preview', async ({page,context}) => {
@@ -269,6 +326,9 @@ test('an outer join preset follows the join type and preserves the right-only id
   const editor = page.locator('#joinModal');
   await editor.getByLabel('视图名称').fill('Outer');
   await editor.getByRole('button',{name:'匹配同名字段'}).click();
+  await editor.getByLabel('validflag = validflag',{exact:true}).check();
+  await editor.getByLabel('ID = ID',{exact:true}).check();
+  await editor.getByRole('button',{name:'使用所选同名字段'}).click();
   await editor.locator('#jePresetEnrich').click();
   const id = editor.locator('#jeRList input[value="ID"]');
   await expect(id).not.toBeChecked();
@@ -339,6 +399,7 @@ test('the designer includes displayed source cells when a JOIN alone fits exactl
   await editor.getByLabel('条件 1 右表字段').selectOption('id');
   await editor.locator('#jePresetLeft').click();
   await expect(editor.locator('#jeSize')).toContainText('8,000,000 个单元格');
+  await expect(editor.locator('#jeBudgetNotice')).toContainText('8,008,000 个单元格');
   await editor.locator('#jeSave').click();
   await expect(editor.locator('#jeWarn')).toContainText('8,008,000 个单元格');
   await editor.getByLabel('在当前工程启用').uncheck();
@@ -470,6 +531,9 @@ test('design a JOIN from the sidebar and inspect the effect before saving', asyn
   await editor.locator('#jeLList input[value="Name"]').check();
   await expect(editor.locator('#jeSave')).toBeDisabled();
   await editor.getByRole('button', {name:'匹配同名字段'}).click();
+  await editor.getByLabel('validflag = validflag',{exact:true}).check();
+  await editor.getByLabel('ID = ID',{exact:true}).check();
+  await editor.getByRole('button',{name:'使用所选同名字段'}).click();
   await expect(editor.locator('#jePreview')).toContainText('输出行数');
   await expect(editor.locator('#jePreview dd').first()).toHaveText('1');
   await editor.getByLabel('连接方式').selectOption('full');

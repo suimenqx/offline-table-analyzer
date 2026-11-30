@@ -49,6 +49,23 @@ beforeEach(() => {
   resetStore();
 });
 
+it('restores pinned JOIN references across schema 22 imports and project copies', () => {
+  const reference = {kind:'table',table:'T',cardIds:['source']};
+  const base = {view:'Base',id:'base-id',left:'T',right:'T',leftRef:reference,rightRef:reference,on:'id=id',select:'left.id'};
+  const final = {...base,view:'Final',id:'final-id',left:'Base',leftRef:{kind:'view',id:'base-id'}};
+  const workspace = {kind:'ota-workspace',schemaVersion:22,docs:[{id:'source',raw:'id\n1'}],
+    projects:[{title:'Pinned',cardIds:['source'],views:[base,final],enabledViews:['Final']}]};
+  Store.importWorkspace(workspace);
+  const original = Store.getActiveProject();
+  assert.deepEqual(Store.getView('Base').leftRef.cardIds,original.cardIds);
+  assert.deepEqual(Store.getView('Final').leftRef,{kind:'view',id:'base-id'});
+  assert.deepEqual(Store.portableView(Store.getView('Base')).leftRef,{kind:'table'});
+  const copy = Store.transition('project:duplicate',{id:original.id});
+  assert.notEqual(copy.cardIds[0],original.cardIds[0]);
+  assert.deepEqual(Store.getView('Base').leftRef.cardIds,copy.cardIds);
+  assert.deepEqual(Store.getView('Final').leftRef,{kind:'view',id:'base-id'});
+});
+
 // ---------------------------------------------------------------------------
 describe('Store — 工程/卡片 renaming', () => {
   it('renames a JOIN definition, its direct references and per-card settings together', () => {

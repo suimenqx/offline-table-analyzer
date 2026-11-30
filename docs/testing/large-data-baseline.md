@@ -58,6 +58,7 @@ Termux 运行 `npm test` 与 release/architecture 校验；[本地 Firefox 检�
 - 动作墙钟时间：包含 Playwright 驱动、正确性检查和两帧等待；排除固定的 400 ms 观察尾段。不是精确真实用户 INP。
 - Long Tasks 数量/总时长/最长任务，以及 20 ms 心跳的最大延迟；固定观察尾段用于捕捉 320 ms 防抖保存。
 - ImportEngine、normalizeRows、QueryService、FilterEngine、JOIN、保存、XLSX 的嵌套方法计时。它们可能互相包含，不能相加当作总耗时。该 instrumentation 位于 Window，22.1 的 Worker CPU 不包含在这些方法计时中；主线程长任务、心跳和墙钟流程仍按相同方式测量。
+- JOIN 快捷流程在 `observations` 记录选补充表到候选可用、确认键到全量统计和样例可用、保存到结果可用的墙钟时间。样本仍验证 20 万条结果的数量与实际值。
 - CDP 页面 JS 堆前后、DOM 节点计数和采样最大堆。采样可能错过同步任务内部峰值；它不含所有 DOM/native/Worker/WASM 内存，不能称作整个浏览器的峰值。
 - 剪贴板事件数、可用 MIME、paste 到 input/处理器结束的间隔。剪贴板准备时间排除；Linux headless 路径不复现所有操作系统、Excel HTML 剪贴板或系统初始取数成本。
 - 保存成功/失败和实际下载大小。存储成功/失败是可观察结果；另由常规 E2E 的持久 profile 重开验证真实恢复，不能用 API 存在或保存通知代替恢复断言。

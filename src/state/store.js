@@ -2,6 +2,18 @@ OTA.define('store', ['background-service'], ({BackgroundService}) => {
 /* Core */
 const APP_VERSION = '__OTA_APP_VERSION__';
 const WORKSPACE_SCHEMA_VERSION = 22;
+function remapViewCards(views, ids) {
+    return views.map(view => {
+        const next = {...view};
+        for(const side of ['leftRef','rightRef']) {
+            const ref = next[side];
+            if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
+                next[side] = {...ref,cardIds:ref.cardIds.map(id=>ids.get(id) || id)};
+            }
+        }
+        return next;
+    });
+}
 const STORE_KEY = 'ota_v21_workspace';
 const LEGACY_STORE_KEYS = ['ota_v20_workspace','v16_4_store'];
 const MAX_IMPORT_BYTES = 128 * 1024 * 1024;
@@ -203,6 +215,14 @@ const Store = {
         const project = this.getActiveProject();
         return (project && project.views) || [];
     },
+    portableView(view) {
+        const next = {...view};
+        delete next.id;
+        for(const side of ['leftRef','rightRef']) {
+            if(next[side]?.kind) next[side] = {kind:next[side].kind};
+        }
+        return next;
+    },
     /** 当前工程的启用 view 列表（旧每文档 enabledViews 的工程级替代） */
     getEnabledViews() {
         const project = this.getActiveProject();
@@ -210,9 +230,13 @@ const Store = {
     },
     getDependentViews(names, rawNames=[]) {
         const raw = new Set(rawNames), children = new Map();
+        const byId = new Map(this.getViews().filter(view=>view.id).map(view=>[view.id,view.view]));
         for(const view of this.getViews()) {
-            for(const source of new Set([view.left, view.right])) {
-                if(raw.has(source)) continue;
+            for(const side of ['left','right']) {
+                const ref = view[`${side}Ref`];
+                const source = ref?.kind === 'view' && ref.id ? byId.get(ref.id) : view[side];
+                if(!source) continue;
+                if(ref?.kind === 'table' || (!ref && raw.has(source))) continue;
                 if(!children.has(source)) children.set(source, []);
                 children.get(source).push(view.view);
             }
@@ -229,19 +253,38 @@ const Store = {
         return queue.slice(roots);
     },
     // The designer validates exactly the definitions and enabled set the command will commit.
-    planViewUpsert({index, view, enabled, disableDependents=false, rawNames=[]}) {
+    planViewUpsert({index, view, enabled, disableDependents=false, disableViews=[], rawNames=[]}) {
         const current = this.getViews();
         const position = Number.isInteger(index) ? index : current.findIndex(v => v.view === view.view);
         const previous = current[position]?.view;
         if(current.some((v,i) => i !== position && v.view === view.view)) return null;
         const renamed = previous && previous !== view.view;
-        const remap = source => renamed && source === previous && !rawNames.includes(previous) ? view.view : source;
+        const previousId = current[position]?.id;
+        const remap = (source,ref) => {
+            if(ref?.kind === 'table') return source;
+            if(ref?.kind === 'view' && ref.id) return ref.id === previousId ? view.view : source;
+            return source === previous && (ref?.kind === 'view' || !rawNames.includes(previous)) ? view.view : source;
+        };
         const views = current.slice();
-        views[position >= 0 && position < views.length ? position : views.length] = {...view};
+        const updated = {...view};
+        if(previousId) updated.id = previousId;
+        else if((view.leftRef || view.rightRef) && !updated.id) updated.id = this.generateDocId();
+        views[position >= 0 && position < views.length ? position : views.length] = updated;
         if(renamed) views.forEach((item,i) => {
-            const left = remap(item.left), right = remap(item.right);
+            const left = remap(item.left,item.leftRef), right = remap(item.right,item.rightRef);
             if(left !== item.left || right !== item.right) views[i] = {...item,left,right};
         });
+        const savedIndex = position >= 0 && position < current.length ? position : views.length - 1;
+        const saved = views[savedIndex];
+        for(const side of ['left','right']) {
+            const key = `${side}Ref`;
+            if(saved[key]?.kind !== 'view' || saved[key].id) continue;
+            const target = views.findIndex(item=>item.view === saved[side]);
+            if(target < 0 || target === savedIndex) continue;
+            const id = views[target].id || this.generateDocId();
+            if(!views[target].id) views[target] = {...views[target],id};
+            saved[key] = {kind:'view',id};
+        }
         let enabledViews = this.getEnabledViews().map(name => renamed && name === previous ? view.view : name);
         if(enabled === false) enabledViews = enabledViews.filter(name => name !== view.view);
         if(enabled === false && disableDependents && previous) {
@@ -249,6 +292,7 @@ const Store = {
             enabledViews = enabledViews.filter(name => !dependents.has(name));
         }
         if(enabled === true && !enabledViews.includes(view.view)) enabledViews.push(view.view);
+        if(disableViews.length) enabledViews = enabledViews.filter(name=>!disableViews.includes(name));
         return {views,enabledViews,previous};
     },
     /** 组合后的活动卡片 UI：卡片自身 ui + 工程级 enabledViews（窗口路径与后台路径共用的组合点） */
@@ -608,6 +652,7 @@ const Store = {
                 cardIds:[], activeCardId:null,
                 enabledViews:Array.isArray(project.enabledViews) ? project.enabledViews.slice() : [],
                 views:Array.isArray(project.views) ? project.views.slice() : [] };
+            const cardIds = new Map();
             for(const id of project.cardIds) {
                 const doc=remaining.get(id);
                 if(!doc)throw new Error('工作区工程引用了缺失或重复的卡片');
@@ -623,7 +668,9 @@ const Store = {
                     ui:(doc.ui && typeof doc.ui === 'object') ? doc.ui : {} };
                 newCards.push(card);
                 importedProject.cardIds.push(card.id);
+                cardIds.set(id,card.id);
             }
+            importedProject.views = remapViewCards(importedProject.views,cardIds);
             importedProject.activeCardId = importedProject.cardIds[0] || null;
             newProjects.push(importedProject);
         }
@@ -857,6 +904,7 @@ const Store = {
             enabledViews:(source.enabledViews || []).slice(), views:JSON.parse(JSON.stringify(source.views || [])) };
         this.state.projects.push(project);
         this.state.activeProjectId = project.id;
+        const cardIds = new Map();
         for(const cardId of source.cardIds) {
             const sourceCard = this.getCard(cardId);
             if(!sourceCard) continue;
@@ -867,7 +915,9 @@ const Store = {
             if(copy.ui && copy.ui.cellEdits) copy.ui.cellEdits = {};
             this.state.docs.push(copy);
             project.cardIds.push(copy.id);
+            cardIds.set(cardId,copy.id);
         }
+        project.views = remapViewCards(project.views,cardIds);
         project.activeCardId = project.cardIds[0] || null;
         this.save();
         return project;

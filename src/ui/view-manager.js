@@ -42,6 +42,8 @@ const ViewManager = {
             view: v.view,
             left: v.left,
             right: v.right,
+            ...(v.leftRef?.kind === 'table' || v.leftRef?.kind === 'view' ? {leftRef:{kind:v.leftRef.kind}} : {}),
+            ...(v.rightRef?.kind === 'table' || v.rightRef?.kind === 'view' ? {rightRef:{kind:v.rightRef.kind}} : {}),
             type: v.type || 'inner',
             on: v.on || '',
             select: v.select || '',
@@ -237,7 +239,7 @@ const ViewManager = {
                 const selectedCbs = document.querySelectorAll('.view-checkbox:checked');
                 if (selectedCbs.length === 0) return;
                 const selectedViews = Array.from(selectedCbs).map(cb => Store.getViews()[parseInt(cb.dataset.index)]);
-                Exporter.toJson({ kind: 'join-views', views: selectedViews }, `join_views_${Date.now()}`);
+                Exporter.toJson({ kind: 'join-views', views: selectedViews.map(v=>Store.portableView(v)) }, `join_views_${Date.now()}`);
                 Toast.show(`已导出 ${selectedViews.length} 个视图`);
             };
         }
@@ -308,12 +310,13 @@ const ViewManager = {
             };
             if (copyBtn) copyBtn.onclick = () => {
                 const name = self.makeUniqueName(`${v.view}_copy`);
-                dispatch('view:upsert', { view:{ ...v, view: name, createdAt: Date.now(), updatedAt: Date.now() } });
+                const {id,...definition} = v;
+                dispatch('view:upsert', { view:{ ...definition, view: name, createdAt: Date.now(), updatedAt: Date.now() } });
                 self._notifyChange();
                 self.modManageViews();
                 Toast.show('视图已复制');
             };
-            if (exportBtn) exportBtn.onclick = () => Exporter.toJson({ kind: 'join-view', view: v }, `join_${v.view}`);
+            if (exportBtn) exportBtn.onclick = () => Exporter.toJson({ kind: 'join-view', view: Store.portableView(v) }, `join_${v.view}`);
             if (delBtn) delBtn.onclick = () => {
                 const removal = self.prepareRemoval([i]);
                 $(`jeDelImpact_${i}`).textContent = removal.message;

@@ -58,3 +58,31 @@ it('keeps the latest JOIN statistics when background requests finish out of orde
   assert.match(panel.innerHTML, /输出行数<\/dt><dd>1<\/dd>/);
   assert.deepEqual(projections.at(-1).rows.map(row => row.cells),[['B']]);
 });
+
+it('retries an unsuccessful inspection for the same draft', async t => {
+  const dom = createDOMSandbox();
+  const {OTA} = loadModules(['join-editor'],{document:dom.document});
+  const {JoinEditor} = OTA.require('join-editor');
+  const {TableRegistry} = OTA.require('table-registry');
+  const {Joiner} = OTA.require('joiner');
+  t.mock.method(TableRegistry,'isBackground',()=>true);
+  let attempts = 0;
+  t.mock.method(TableRegistry,'inspectJoin',async cfg => {
+    if(++attempts === 1) throw new Error('Temporary failure');
+    const tables = ['Orders','Customers'].map(name=>({name,headers:['id'],rows:[['1']]}));
+    return Joiner.inspect(tables,cfg,[],[],{samples:true});
+  });
+  JoinEditor.init();
+  dom.getElementById('jeLeftTable').value = 'Orders';
+  dom.getElementById('jeRightTable').value = 'Customers';
+  dom.getElementById('jeType').value = 'left';
+  JoinEditor.state.rels = [{l:'id',r:'id'}];
+  await JoinEditor.updatePreview();
+  const retry = dom.getElementById('jeRetry');
+  assert.equal(retry.hidden,false);
+  retry.onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(attempts,2);
+  assert.equal(retry.hidden,true);
+  assert.match(dom.getElementById('jePreview').innerHTML,/输出行数<\/dt><dd>1<\/dd>/);
+});

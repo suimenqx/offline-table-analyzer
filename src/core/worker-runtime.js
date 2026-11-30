@@ -24,6 +24,7 @@ const WorkerRuntime = {
             const base = QueryService.computePool(entries).map(entry => {
                 const dataset = datasets.get(entry.sourceCardId);
                 return {name:entry.displayName, headers:entry.columns, rows:entry.rows, isView:false,
+                    joinSource:{table:entry.sourceName,cardIds:entry.sourceCardIds},
                     editSource:entry.kind === 'concat' ? null : {docId:entry.sourceCardId, table:entry.sourceName,
                         sourceRevision:dataset.sourceRevision, ...dataset.config}};
             });
@@ -72,15 +73,16 @@ const WorkerRuntime = {
             },
             stats(payload) {
                 const {rawTables,globalViews} = queryInput(payload);
-                return Joiner.stats(rawTables,payload.cfg,globalViews,[],{samples:payload.samples});
+                return Joiner.stats(rawTables,payload.cfg,globalViews,[],{samples:payload.samples,execution:QueryService.joinExecution(rawTables,globalViews)});
             },
             inspectJoin(payload) {
                 const {rawTables,globalViews} = queryInput(payload);
-                return Joiner.inspect(rawTables,payload.cfg,globalViews,[],{samples:true});
+                return Joiner.inspect(rawTables,payload.cfg,globalViews,[],{samples:true,execution:QueryService.joinExecution(rawTables,globalViews)});
             },
             suggestKeys(payload) {
                 const {rawTables,globalViews} = queryInput(payload);
-                return Joiner.suggestKeys(rawTables,payload.cfg.left,payload.cfg.right,globalViews);
+                return Joiner.suggestKeys(rawTables,payload.cfg.left,payload.cfg.right,globalViews,
+                    {...payload.cfg,execution:QueryService.joinExecution(rawTables,globalViews)});
             },
             excel(payload) {
                 const unresolved=[];
@@ -93,7 +95,7 @@ const WorkerRuntime = {
                     if(dataset.format === 'ambiguous') unresolved.push(`“${name}”`);
                 }
                 if(unresolved.length) throw new Error(`请先确认卡片 ${unresolved.join('、')} 的解析格式，再导出 Excel`);
-                return Exporter.createExcelBytes(QueryService.getExportTables(queryInput(payload), payload.mode));
+                return Exporter.createExcelBytes(QueryService.getExportTables(queryInput(payload),payload.mode,payload.scope));
             }
         };
     },
@@ -107,6 +109,7 @@ const WorkerRuntime = {
             queue=queue.then(async()=>{
                 const {id,kind,payload}=message;
                 try {
+                    if(['inspectJoin','suggestKeys','checkViewBudget'].includes(kind)) await new Promise(resolve=>setTimeout(resolve,0));
                     if(canceled.has(id))throw new Error('操作已取消');
                     let value;
                     if(kind==='parse') {
@@ -130,7 +133,7 @@ const WorkerRuntime = {
                     else if(kind==='json') {const bytes=new TextEncoder().encode(JSON.stringify(payload,null,2));port.postMessage({id,value:bytes.buffer},[bytes.buffer]);return;}
                     else throw new Error('未知后台操作');
                     port.postMessage({id,value});
-                } catch(error) {port.postMessage({id,error:error.message || String(error)});}
+                } catch(error) {port.postMessage({id,error:error.message || String(error),unavailableViews:error.unavailableViews});}
                 finally {canceled.delete(id);pending.delete(id);}
             });
         };

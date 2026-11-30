@@ -28,7 +28,7 @@ const TableRegistry = {
                 rowCount:(result.tables || []).reduce((sum, table) => sum + TableUtils.rowCount(table), 0)})});
         this._cardTables.set(card.id, {sourceRevision:card.sourceRevision, format, headerMode,
             tables:(result.tables || []).filter(table=>table && typeof table.name==='string' && Array.isArray(table.headers))
-                .map(table=>({name:table.name,headers:table.headers.slice(),rows:[]}))});
+                .map(table=>({name:table.name,headers:table.headers.slice(),rows:[],remote:true,rowCount:TableUtils.rowCount(table)}))});
         for(const id of this._cardSummaries.keys()) if(!Store.getCard(id)) {this._cardSummaries.delete(id);this._cardTables.delete(id);}
         return true;
     },
@@ -53,7 +53,8 @@ const TableRegistry = {
             const active=Store.getDocument();
             if(active && active.visible!==false && (project.cardIds || []).includes(active.id)) return this._raw;
         }
-        return QueryService.computePool(entries).map(entry=>({name:entry.displayName,headers:entry.columns.slice(),rows:[],isView:false}));
+        return QueryService.computePool(entries).map(entry=>({name:entry.displayName,headers:entry.columns.slice(),rows:[],
+            rowCount:entry.rowCount,remote:true,isView:false,joinSource:{table:entry.sourceName,cardIds:entry.sourceCardIds}}));
     },
     /** 最近一次预览的表池显示名（view 引用可用性判定用） */
     _poolNames: [],
@@ -74,6 +75,7 @@ const TableRegistry = {
         this._pageCells.clear();
         this._previewScope=null;
         this._poolNames = [];
+        this._joinRows = null;
         this._previewSummary = null;
         this._diagnosticCount=result?.diagnosticCount ?? result?.diagnostics?.length ?? 0;
         this._background=!!result?.background;
@@ -93,7 +95,8 @@ const TableRegistry = {
             return;
         }
         const edits = card?.ui.cellEdits;
-        const tables=result.tables || [];
+        const tables=(result.tables || []).map(table=>card ?
+            {...table,joinSource:{table:table.name,cardIds:[card.id]}} : table);
         if(readLocalDataset) this._raw = tables.map(table=>TableUtils.describeTable(table,{samples:true}));
         else this._raw = this._background ? tables : tables.map(table=>TableUtils.withCellEdits(table, edits?.[`$${table.name}`]));
         this._format = result.format || 'empty';
@@ -120,6 +123,8 @@ const TableRegistry = {
     getPreviewSummary() { return this._previewSummary || null; },
     setPreview(tables) {
         this._poolNames = (tables || []).map(item => item.table.name);
+        this._joinRows = new Map((tables || []).filter(item=>item.table.isView)
+            .map(({table})=>[table.name,TableUtils.rowCount(table)]));
         this._previewSummary = tables ? Object.freeze({tableCount:tables.length,
             rowCount:tables.reduce((sum, item) => sum + (item.res.totalRows ?? item.res.rows.length), 0)}) : null;
         this._pageCells.clear();
@@ -199,24 +204,32 @@ const TableRegistry = {
     },
     getJoinStats(cfg, {samples=false}={}) {
         if(this.isBackground()) return BackgroundService.stats(this.getBackgroundInput(),cfg,samples);
-        return Joiner.stats(this.getQueryTables(),cfg,Store.getViews(),[],{samples});
+        const tables = this.getQueryTables(), views = Store.getViews();
+        return Joiner.stats(tables,cfg,views,[],{samples,execution:QueryService.joinExecution(tables,views)});
     },
-    inspectJoin(cfg) {
-        if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',this.getBackgroundInput(),cfg);
-        return Joiner.inspect(this.getQueryTables(),cfg,Store.getViews(),[],{samples:true});
+    inspectJoin(cfg, signal) {
+        if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',this.getBackgroundInput(),cfg,false,signal);
+        const tables = this.getQueryTables(), views = Store.getViews();
+        return Joiner.inspect(tables,cfg,views,[],{samples:true,execution:QueryService.joinExecution(tables,views)});
     },
-    checkViewBudget(enabledViews, globalViews=Store.getViews(), known={}) {
+    checkViewBudget(enabledViews, globalViews=Store.getViews(), known={}, signal) {
         const input = this.isBackground() ? this.getBackgroundInput() : {rawTables:this.getQueryTables(), ui:Store.getActiveUI()};
         input.globalViews = globalViews;
         input.ui = {...input.ui,enabledViews};
         const existing = new Set(Store.getEnabledViews());
         const check = {...known,requireAvailable:enabledViews.filter(name => !existing.has(name))};
-        return this.isBackground() ? BackgroundService.joinRequest('checkViewBudget',input,check)
+        return this.isBackground() ? BackgroundService.joinRequest('checkViewBudget',input,check,false,signal)
             : QueryService.checkViewBudget(input,check);
     },
-    getJoinSuggestions(left,right) {
-        if(this.isBackground()) return BackgroundService.joinRequest('suggestKeys',this.getBackgroundInput(),{left,right});
-        return Joiner.suggestKeys(this.getQueryTables(),left,right,Store.getViews());
+    getViewImpact(views, names) {
+        const raw = this.getAvailableRawTables();
+        const before = new Map(QueryService.unavailableViews(raw,Store.getViews(),names).map(issue=>[issue.name,issue.error]));
+        return QueryService.unavailableViews(raw,views,names).filter(issue=>issue.error !== before.get(issue.name));
+    },
+    getJoinSuggestions(cfg, signal) {
+        if(this.isBackground()) return BackgroundService.joinRequest('suggestKeys',this.getBackgroundInput(),cfg,false,signal);
+        const tables = this.getQueryTables(), views = Store.getViews();
+        return Joiner.suggestKeys(tables,cfg.left,cfg.right,views,{...cfg,execution:QueryService.joinExecution(tables,views)});
     },
 
     /** @returns {Object|null} a raw table by name, or null */
@@ -254,17 +267,29 @@ const TableRegistry = {
         const views = (Store.getViews() || []).map(v => v.view);
         return [...raws, ...views];
     },
+    getJoinSources() {
+        const raw = this.getAvailableRawTables(), views = Store.getViews();
+        const used = new Set(raw.map(table=>table.name));
+        const memo = new Map();
+        return [
+            ...raw.map(table=>({value:table.name,name:table.name,headers:table.headers,rows:TableUtils.rowCount(table),
+                origin:table.joinSource?.cardIds.map(id=>Store.getCard(id)?.title).filter(Boolean).join('、'),
+                ref:{kind:'table',...table.joinSource}})),
+            ...views.map(view=>{
+                let value = view.view;
+                while(used.has(value)) value = `JOIN:${value}`;
+                used.add(value);
+                return {value,name:view.view,rows:this._joinRows?.get(`JOIN:${view.view}`),ref:{kind:'view',...(view.id ? {id:view.id} : {})},
+                    ...Joiner.describeView(raw,view,views,[],memo)};
+            })
+        ];
+    },
 
     /** Resolve headers and preserve the reason an upstream schema is unavailable. */
     describeSource(tableName) {
         if (!tableName) return {headers:[]};
         const rawTables = this.getAvailableRawTables();
-        const raw = rawTables.find(t => t.name === tableName);
-        if (raw) return {headers:raw.headers.slice()};
-        const views = Store.getViews() || [];
-        const view = views.find(v => v.view === tableName);
-        return view ? Joiner.describeView(rawTables,view,views)
-            : {headers:[],error:`来源“${tableName}”不在当前表池`};
+        return Joiner.describeSource(rawTables,Store.getViews(),tableName);
     },
     /** @returns {string[]} column headers for a table or view by name */
     getCols(tableName) {

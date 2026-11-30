@@ -60,6 +60,20 @@ const JoinEditor = {
         $('jeOrderMoveBottom').onclick = () => this.moveOrderToEdge('bottom');
         $('jeLeftTable').onchange = () => this.handleTableChange('l');
         $('jeRightTable').onchange = () => this.handleTableChange('r');
+        $('jeSourceSearch').oninput = () => this.renderSourceOptions();
+        $('jeKeySearch').oninput = () => this.renderRels();
+        $('jeRetry').onclick = () => { this.resetInspection(); this.updateAll(); };
+        $('jeResetPreset').onclick = () => this.applyPreset('quick');
+        $('jeUndoKey').onclick = () => this.undoKeyChoice();
+        $('jeDiagnosticKind').onchange = () => this.renderDiagnostics();
+        $('jeReduceColumns').onclick = () => $('jeLSearch').focus();
+        $('jeSaveDisabled').onclick = () => {
+            $('jeEnabled').checked = false;
+            this.markDirty();
+            this.updateSaveState();
+            if(!$('jeSave').disabled) $('jeSave').focus();
+        };
+        $('jeConfirmImpact').onchange = () => {this.markDirty();this.updateSaveState();};
         $('jeType').onchange = () => { this.markDirty(); this.updateAll(); };
         $('jeName').oninput = () => { this.markDirty(); this.updateSaveState(); };
         for(const side of ['l','r']) {
@@ -103,8 +117,57 @@ const JoinEditor = {
     },
 
     renderSide(side) {
-        const cols = TableRegistry.getCols($(side === 'l' ? 'jeLeftTable' : 'jeRightTable').value);
+        const cols = this.getSource($(side === 'l' ? 'jeLeftTable' : 'jeRightTable').value).headers;
         this.renderColList(`je${side.toUpperCase()}List`, cols, this.state[`${side}Sel`], side);
+    },
+    getSource(value) {
+        return this.sources?.get(value) || TableRegistry.describeSource(value);
+    },
+    renderSourceOptions(saved={}) {
+        const query = $('jeSourceSearch').value.trim().toLowerCase();
+        for(const side of ['left','right']) {
+            const select = $(side === 'left' ? 'jeLeftTable' : 'jeRightTable');
+            const active = saved[side] ?? select.value;
+            select.replaceChildren();
+            const placeholder = new Option('选择来源','');
+            placeholder.disabled = true;
+            select.add(placeholder);
+            for(const kind of ['table','view','missing']) {
+                const group = document.createElement('optgroup');
+                group.label = {table:'原始表',view:'已保存视图',missing:'待修复'}[kind];
+                for(const item of this.sources.values()) {
+                    if((item.missing ? 'missing' : item.ref.kind) !== kind) continue;
+                    let label = item.error ? `${item.name} · ${item.error}` : item.rows == null
+                        ? item.name : `${item.name} · ${item.rows.toLocaleString('zh-CN')} 行`;
+                    if(item.origin) label += ` · ${item.origin}`;
+                    if(item.value !== active && query && !label.toLowerCase().includes(query)) continue;
+                    const option = new Option(label,item.value);
+                    option.disabled = !!item.missing;
+                    group.append(option);
+                }
+                if(group.children.length) select.append(group);
+            }
+            selectSavedValue(select,active,'来源不可用');
+        }
+    },
+    savedSource(name,ref,side) {
+        if(!name) return '';
+        const items = [...this.sources.values()];
+        const match = items.filter(item => {
+            if(ref?.kind && item.ref.kind !== ref.kind) return false;
+            if(ref?.kind === 'view' && ref.id) return ref.id === item.ref.id;
+            if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
+                const ids = item.ref.cardIds || [];
+                return item.ref.table === ref.table && ids.length === ref.cardIds.length && ref.cardIds.every(id=>ids.includes(id));
+            }
+            return item.name === name;
+        });
+        if(match.length === 1) return match[0].value;
+        let value = name;
+        while(this.sources.has(value)) value = `待修复:${value}`;
+        const error = match.length ? `“${name}”同名，请重新选择来源` : `来源“${name}”不可用`;
+        this.sources.set(value,{value,name,ref:ref || {kind:side},missing:true,headers:[],error});
+        return value;
     },
 
     formatTime(ts) {
@@ -151,14 +214,16 @@ const JoinEditor = {
         return res;
     },
     getTableData(name) {
-        const raw = TableRegistry.getRaw().find(t => t.name === name);
+        const source = this.getSource(name);
+        const raw = source.ref?.kind === 'view' ? null : TableRegistry.getRaw().find(t => t.name === name &&
+            (!source.ref?.cardIds || source.ref.cardIds.length === 1 && source.ref.cardIds[0] === Store.getDocument()?.id));
         if(raw) return raw;
         const pooled = TableRegistry.getAvailableRawTables().find(t => t.name === name);
         if(pooled) return {...pooled,remote:true};
-        const view = Store.getViews().find(v => v.view === name);
+        const view = Store.getViews().find(v => source.ref?.id ? v.id === source.ref.id : v.view === (source.name || name));
         if(view) {
             if(this.viewSamples.has(name)) return this.viewSamples.get(name);
-            const table = {headers:TableRegistry.getCols(name),rows:[],isView:true};
+            const table = {headers:this.getSource(name).headers,rows:[],isView:true};
             if(!TableRegistry.isBackground()) {
                 try {
                     const sample = TableRegistry.getJoinStats(view,{samples:true})?.sample;
@@ -244,22 +309,22 @@ const JoinEditor = {
     },
     toggleAll(side) {
         const table = $(side === 'l' ? 'jeLeftTable' : 'jeRightTable').value;
-        const cols = this.getFilteredCols(side, TableRegistry.getCols(table));
+        const cols = this.getFilteredCols(side, this.getSource(table).headers);
         this.selectColumns(side, cols, !cols.every(col => this.state[`${side}Sel`].includes(col)));
         this.renderSide(side);
     },
 
     /* ── Order sync ── */
     applyPreset(preset) {
-        this.state.autoPreset = preset === 'enrich' ? preset : '';
+        this.state.autoPreset = ['enrich','quick'].includes(preset) ? preset : '';
         this.setPresetColumns(preset);
         this.markDirty();
         this.updateAll();
     },
     setPresetColumns(preset) {
         const leftName = $('jeLeftTable').value;
-        const left = TableRegistry.getCols(leftName);
-        const right = TableRegistry.getCols($('jeRightTable').value);
+        const left = this.getSource(leftName).headers;
+        const right = this.getSource($('jeRightTable').value).headers;
         const relations = this.state.rels.filter(rel => rel.l && rel.r);
         const rightKeys = new Set(relations.map(rel => rel.r));
         const type = $('jeType').value;
@@ -272,11 +337,12 @@ const JoinEditor = {
             this.state.lSel = leftName === this.state.continuedSource
                 ? left.filter(col => canRepresentOutput({side:'l',col}))
                 : [...lKeys,...extras(left,'l',col => lKeys.includes(col))];
-            this.state.rSel = type === 'anti' ? [] :
+            this.state.rSel = ['anti','semi'].includes(type) ? [] :
                 [...rKeys,...extras(right,'r',col => rightKeys.has(col) || leftNames.has(col))];
         } else {
-            this.state.lSel = preset === 'right' ? [] : left;
-            this.state.rSel = preset === 'left' ? [] : preset === 'right' || keepRightKeys ? right : right.filter(col => !rightKeys.has(col));
+            this.state.lSel = preset === 'right' ? [] : left.slice();
+            this.state.rSel = preset === 'left' ? [] :
+                right.filter(col=>preset === 'right' || keepRightKeys || !rightKeys.has(col));
         }
         this._presetKeys = this.presetKeySignature();
         const previous = new Map(this.state.order.map(o => [`${o.side}:${o.col}`,o]));
@@ -289,7 +355,7 @@ const JoinEditor = {
     },
     presetKeySignature() {
         const type = $('jeType').value;
-        return JSON.stringify([['right','full'].includes(type), this.state.autoPreset === 'quick' && type === 'anti',
+        return JSON.stringify([['right','full'].includes(type), this.state.autoPreset === 'quick' && ['anti','semi'].includes(type),
             $('jeLeftTable').value,$('jeRightTable').value,this.buildOnString(this.state.rels)]);
     },
     syncOrderFromSelections() {
@@ -316,7 +382,7 @@ const JoinEditor = {
         const rightSel = $('jeRightTable');
         const leftName = (leftSel && leftSel.value) ? leftSel.value : '左表';
         const rightName = (rightSel && rightSel.value) ? rightSel.value : '右表';
-        const cols = {l:new Set(TableRegistry.getCols(leftName)), r:new Set(TableRegistry.getCols(rightName))};
+        const cols = {l:new Set(this.getSource(leftName).headers), r:new Set(this.getSource(rightName).headers)};
         box.innerHTML = visible.map(o => {
             const idx = this.state.order.indexOf(o);
             const tableName = o.side === 'l' ? leftName : rightName;
@@ -477,8 +543,8 @@ const JoinEditor = {
         const sIdx = arr.indexOf(item.col);
         if(sIdx > -1) arr.splice(sIdx, 1);
         this.state.selectedOrderIdx = -1;
-        this.renderColList('jeLList', TableRegistry.getCols($('jeLeftTable').value), this.state.lSel, 'l');
-        this.renderColList('jeRList', TableRegistry.getCols($('jeRightTable').value), this.state.rSel, 'r');
+        this.renderColList('jeLList', this.getSource($('jeLeftTable').value).headers, this.state.lSel, 'l');
+        this.renderColList('jeRList', this.getSource($('jeRightTable').value).headers, this.state.rSel, 'r');
         this.renderSelectedOrder();
         this.updateAll();
         this.markDirty();
@@ -501,8 +567,8 @@ const JoinEditor = {
         this.state.rSel = [];
         this.state.order = [];
         this.state.selectedOrderIdx = -1;
-        this.renderColList('jeLList', TableRegistry.getCols($('jeLeftTable').value), this.state.lSel, 'l');
-        this.renderColList('jeRList', TableRegistry.getCols($('jeRightTable').value), this.state.rSel, 'r');
+        this.renderColList('jeLList', this.getSource($('jeLeftTable').value).headers, this.state.lSel, 'l');
+        this.renderColList('jeRList', this.getSource($('jeRightTable').value).headers, this.state.rSel, 'r');
         this.renderSelectedOrder();
         this.updateAll();
         this.markDirty();
@@ -517,8 +583,8 @@ const JoinEditor = {
         if(side === 'r') this.state.lSel = [];
         this.state.order = this.state.order.filter(o => o.side === side);
         this.state.selectedOrderIdx = -1;
-        this.renderColList('jeLList', TableRegistry.getCols($('jeLeftTable').value), this.state.lSel, 'l');
-        this.renderColList('jeRList', TableRegistry.getCols($('jeRightTable').value), this.state.rSel, 'r');
+        this.renderColList('jeLList', this.getSource($('jeLeftTable').value).headers, this.state.lSel, 'l');
+        this.renderColList('jeRList', this.getSource($('jeRightTable').value).headers, this.state.rSel, 'r');
         this.renderSelectedOrder();
         this.updateAll();
         this.markDirty();
@@ -526,12 +592,14 @@ const JoinEditor = {
 
     /* ── ON conditions (rels) ── */
     renderRels() {
-        const opts = name => TableRegistry.getCols(name).map(col => {
+        const search = $('jeKeySearch').value.trim().toLowerCase();
+        const opts = (name,side) => this.getSource(name).headers
+            .filter(col=>!search || col.toLowerCase().includes(search) || this.state.rels.some(rel=>rel[side]===col)).map(col => {
             const safe = escapeHtml(col);
             return `<option value="${safe}">${safe}</option>`;
         }).join('');
-        const left = opts($('jeLeftTable').value);
-        const right = opts($('jeRightTable').value);
+        const left = opts($('jeLeftTable').value,'l');
+        const right = opts($('jeRightTable').value,'r');
         const box = $('jeRelContainer');
         $('jeRelHint').textContent = this.state.rels.length > 1 ? '同时满足以下条件' : '';
         box.innerHTML = this.state.rels.map((rel, i) => `
@@ -552,6 +620,7 @@ const JoinEditor = {
                 const select = card.querySelector(`.je-rel-${side}`);
                 selectSavedValue(select, relation[side], this.sourceErrors[side] ? '来源不可用' : '字段缺失');
                 select.onchange = () => {
+                    this.keyUndo = null;
                     relation[side] = select.value;
                     this.markDirty();
                     this.updateRelMeta();
@@ -592,56 +661,54 @@ const JoinEditor = {
         this.focusRel(i);
     },
     autoMatchRels() {
-        const lName = $('jeLeftTable').value;
-        const rName = $('jeRightTable').value;
-        const lCols = TableRegistry.getCols(lName);
-        const rCols = TableRegistry.getCols(rName);
-
-        // Exact match first, then case-insensitive
-        const lSet = new Set(lCols);
-        const exact = rCols.filter(c => lSet.has(c));
-        const lLowerMap = new Map(lCols.map(c => [c.toLowerCase(), c]));
-        const caseInsensitive = rCols
-            .filter(c => !lSet.has(c) && lLowerMap.has(c.toLowerCase()))
-            .map(c => ({ r: c, l: lLowerMap.get(c.toLowerCase()) }));
-
-        const allMatches = [
-            ...exact.map(c => ({ l: c, r: c })),
-            ...caseInsensitive
-        ];
-
-        if(!allMatches.length) {
-            // Fuzzy suggestion: find columns with similar names
-            const fuzzy = [];
-            rCols.forEach(rc => {
-                const rcLower = rc.toLowerCase().replace(/[_\-\s]/g, '');
-                lCols.forEach(lc => {
-                    const lcLower = lc.toLowerCase().replace(/[_\-\s]/g, '');
-                    if(rcLower === lcLower && rcLower !== rc.toLowerCase()) {
-                        fuzzy.push({ l: lc, r: rc, note: '大小写不同' });
-                    }
-                });
-            });
-            if(fuzzy.length) {
-                if(!confirm(`未找到完全匹配的字段，但发现 ${fuzzy.length} 个可能匹配（大小写差异）:\n${fuzzy.map(f=>`  ${f.l} ↔ ${f.r}`).join('\n')}\n\n是否使用这些匹配？`)) return;
-                this.state.rels = fuzzy.map(f => ({ l: f.l, r: f.r }));
-            } else {
-                return Toast.show('未找到可匹配字段（包括大小写不敏感和模糊匹配）', true);
-            }
-        } else {
-            const hasExisting = this.state.rels.some(r => r.l || r.r);
-            if(hasExisting && !confirm(`找到 ${allMatches.length} 个匹配字段对，将覆盖现有关联条件。继续？`)) return;
-            this.state.rels = allMatches.map(m => ({ l: m.l, r: m.r }));
+        const left = this.getSource($('jeLeftTable').value).headers;
+        const right = this.getSource($('jeRightTable').value).headers;
+        const fold = name => name.normalize('NFKC').toLowerCase().replace(/[ _.-]+/g,'');
+        const byName = new Set(left);
+        const byFold = new Map();
+        for(const col of left) {
+            const key = fold(col);
+            if(!byFold.has(key)) byFold.set(key,[]);
+            byFold.get(key).push(col);
         }
-        this.markDirty();
-        this.renderRels();
-        this.updateAll();
-        Toast.show(`已自动匹配 ${this.state.rels.length} 个关联条件`);
+        const pairs = [];
+        for(const r of right) {
+            const choices = byName.has(r) ? [r] : byFold.get(fold(r)) || [];
+            if(choices.length === 1 && !relationSyntaxIssue([{l:choices[0],r}])) pairs.push({l:choices[0],r});
+        }
+        if(!pairs.length) return Toast.show('没有可用的同名匹配字段',true);
+        const existing = this.state.rels.filter(rel=>rel.l || rel.r);
+        const accept = chosen => {
+            if(!chosen.length) return Toast.show('请勾选要匹配的字段',true);
+            if(existing.length) this.rememberKeyChoice();
+            this.state.rels = chosen;
+            $('jeSameNames').hidden = true;
+            this.markDirty();
+            this.renderRels();
+            this.updateAll();
+            this.focusRel(0);
+        };
+        if(pairs.length === 1 && !existing.length) return accept(pairs);
+        const box = $('jeSameNames');
+        const list = $('jeSameNameFields');
+        list.replaceChildren();
+        for(const pair of pairs) {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = existing.some(rel=>rel.l===pair.l && rel.r===pair.r);
+            label.append(input, ' '+pair.l+' = '+pair.r);
+            list.append(label);
+        }
+        $('jeUseSameNames').onclick = () => accept(pairs.filter((_,i)=>list.querySelectorAll('input')[i].checked));
+        box.hidden = false;
+        list.querySelector('input')?.focus();
     },
 
     async loadSuggestions(left, right) {
         const box = $('jeKeySuggestions');
-        const request = {};
+        this._suggestionRequest?.abort();
+        const request = new AbortController();
         this._suggestionRequest = request;
         if(this.hasMissingSource()) {
             box.textContent = '恢复或替换来源后可查看推荐。';
@@ -650,7 +717,7 @@ const JoinEditor = {
         box.textContent = left && right ? '正在比较字段样本…' : '选定两张来源表后可查看推荐。';
         if(!left || !right) return;
         try {
-            const suggestions = await TableRegistry.getJoinSuggestions(left,right);
+            const suggestions = await TableRegistry.getJoinSuggestions(this.getCurrentConfig(),request.signal);
             if(this._suggestionRequest !== request) return;
             if(!suggestions.length) {
                 box.textContent = '样本中没有明确的候选，请手动选择匹配字段。';
@@ -671,13 +738,21 @@ const JoinEditor = {
                     row.appendChild(btn);
                 }
                 const reason = document.createElement('span');
-                reason.textContent = `${item.nameReason} · 共同值 ${item.common} 个 · 左样本重复 ${item.leftDuplicates}/${item.leftSampled} 行，右侧 ${item.rightDuplicates}/${item.rightSampled} 行`;
+                const shared = item.shared?.length ? ` · 共同值示例 ${item.shared.join('、')}` : '';
+                reason.textContent = `样本 · ${item.nameReason} · 左侧有效值匹配 ${item.leftMatches}/${item.leftSampled} 行 · 右侧重复 ${item.rightDuplicates}/${item.rightSampled} 行${shared}`;
                 row.appendChild(reason);
                 box.appendChild(row);
             }
             this.updateSuggestionButtons();
         } catch(error) {
-            if(this._suggestionRequest === request) box.textContent = `无法推荐关联键：${error.message}`;
+            if(this._suggestionRequest === request && error.name !== 'AbortError') {
+                box.textContent = `无法推荐关联键：${error.message} `;
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = '重试推荐';
+                retry.onclick = () => this.loadSuggestions(left,right);
+                box.append(retry);
+            }
         }
     },
     updateSuggestionButtons() {
@@ -707,6 +782,7 @@ const JoinEditor = {
             if(index < 0) index = rels.length;
             rels[index] = {l,r};
         } else {
+            if(rels.some(rel=>rel.l || rel.r)) this.rememberKeyChoice();
             this.state.rels = [{l,r}];
         }
         this.markDirty();
@@ -714,12 +790,27 @@ const JoinEditor = {
         this.updateAll();
         this.focusRel(index);
     },
+    rememberKeyChoice() {
+        this.keyUndo = {
+            rels:this.state.rels.map(rel=>({...rel})),order:this.state.order.map(col=>({...col})),
+            lSel:this.state.lSel.slice(),rSel:this.state.rSel.slice(),autoPreset:this.state.autoPreset
+        };
+    },
+    undoKeyChoice() {
+        if(!this.keyUndo) return;
+        Object.assign(this.state,this.keyUndo);
+        this.keyUndo = null;
+        this._presetKeys = this.presetKeySignature();
+        this.refreshColumns();
+        this.markDirty();
+        this.focusRel(0);
+    },
 
     updateRelMeta() {
         const left = $('jeLeftTable').value;
         const right = $('jeRightTable').value;
-        const leftCols = TableRegistry.getCols(left);
-        const rightCols = TableRegistry.getCols(right);
+        const leftCols = this.getSource(left).headers;
+        const rightCols = this.getSource(right).headers;
         this.state.rels.forEach((rel, i) => {
             for(const [side, table] of [['l', left], ['r', right]]) {
                 const el = $(`jeRelMeta${side.toUpperCase()}_${i}`);
@@ -739,10 +830,14 @@ const JoinEditor = {
         return this.state.order.map(formatOutput).join(',');
     },
     getCurrentConfig() {
+        const left = this.getSource($('jeLeftTable').value);
+        const right = this.getSource($('jeRightTable').value);
         return {
             view: $('jeName').value.trim(),
-            left: $('jeLeftTable').value,
-            right: $('jeRightTable').value,
+            left: left.name || $('jeLeftTable').value,
+            right: right.name || $('jeRightTable').value,
+            ...(left.ref ? {leftRef:left.ref} : {}),
+            ...(right.ref ? {rightRef:right.ref} : {}),
             type: $('jeType').value,
             on: this.buildOnString(this.state.rels),
             select: this.buildSelectString()
@@ -760,7 +855,7 @@ const JoinEditor = {
         if(['__proto__','prototype','constructor'].includes(name)) errors.push('该视图名称不可使用');
         if(name && this.isNameConflict(name, this.state.editIdx)) errors.push('视图名称与已有表/视图冲突');
         if(!leftVal || !rightVal) errors.unshift(leftVal && this.state.contextual ? '请选择要关联的右表' : '请先解析数据，再选择左右表');
-        const left = TableRegistry.describeSource(leftVal), right = TableRegistry.describeSource(rightVal);
+        const left = this.getSource(leftVal), right = this.getSource(rightVal);
         for(const [side, source] of [['左表',left],['右表',right]]) {
             if(source.error) errors.push(`${side}不可用：${source.error}。请恢复来源或选择替代表。`);
         }
@@ -849,8 +944,17 @@ const JoinEditor = {
     },
     updateSaveState() {
         const {ok, errors, warnings, affected} = this.validate();
-        $('jeRenameImpact').textContent = affected.length ? `改名后将同步更新来源引用，涉及 ${affected.join('、')}。` : '';
-        const {rows,columns,enabled,issue,dependents,pending,blocked} = this.activationState();
+        const context = ok ? this.planCurrentView() : null;
+        const impact = context?.impact || [];
+        const impactText = impact.map(item=>`${item.name} · ${item.error}`).join('\n');
+        if(this.impactText !== impactText) $('jeConfirmImpact').checked = false;
+        this.impactText = impactText;
+        const activeImpact = impact.some(item=>Store.getEnabledViews().includes(item.name));
+        $('jeRenameImpact').textContent = [
+            affected.length ? `改名后将同步更新来源引用，涉及 ${affected.join('、')}。` : '', impactText
+        ].filter(Boolean).join('\n');
+        $('jeImpactChoice').hidden = !activeImpact;
+        const {rows,columns,enabled,issue,dependents,active,pending,blocked} = this.activationState();
         $('jeSize').textContent = rows != null && columns ? `预计 ${rows.toLocaleString('zh-CN')} 行 × ${columns} 列 · ${(rows*columns).toLocaleString('zh-CN')} 个单元格` : '';
         let advice = '';
         if(issue) {
@@ -862,8 +966,64 @@ const JoinEditor = {
             || issue + advice || (pending && '正在核对结果规模…') || warnings[0] || '可以保存';
         warn.title = [...errors, ...warnings].join('\n');
         warn.className = ok ? (issue || this._saveError || warnings.length ? 'warning' : 'ok') : '';
-        $('jeSave').disabled = !ok || blocked || !!this._saveRequest;
+        $('jeSave').disabled = !ok || blocked || !!this._saveRequest || (activeImpact && !$('jeConfirmImpact').checked);
         $('jeSave').textContent = this.state.contextual && enabled ? '保存并查看' : '保存视图';
+        this.scheduleBudgetCheck(context,active,rows);
+    },
+    planCurrentView(view=this.getCurrentConfig()) {
+        const rawNames = TableRegistry.getAvailableRawTables().map(t=>t.name);
+        const {enabled,issue} = this.activationState();
+        const disableViews = [...this.budgetDisabled || []];
+        const payload = {index:this.state.editIdx,view,enabled,rawNames,disableViews,disableDependents:!enabled && !!issue};
+        const original = Store.getViews()[this.state.editIdx];
+        const names = original ? Store.getDependentViews([original.view],rawNames) : [];
+        const proposed = Store.planViewUpsert(payload);
+        const impact = proposed && names.length ? TableRegistry.getViewImpact(proposed.views,names) : [];
+        if($('jeConfirmImpact').checked) payload.disableViews = [...new Set([...disableViews,...impact.map(item=>item.name)])];
+        return {payload,impact,plan:payload.disableViews === disableViews ? proposed : Store.planViewUpsert(payload)};
+    },
+    scheduleBudgetCheck(context,active,rows) {
+        const plan = context?.plan;
+        const key = plan && active && rows != null ? JSON.stringify([
+            Store.revision,this._statsRequest?.key,context.payload.view.type,this.state.order.length,plan.enabledViews
+        ]) : '';
+        if(key === this.budgetCheckKey) return;
+        this.budgetCheckKey = key;
+        clearTimeout(this.budgetTimer);
+        this.budgetAbort?.abort();
+        this.budgetAbort = null;
+        $('jeBudgetNotice').hidden = true;
+        if(!key || $('joinModal').classList.contains('hidden')) return;
+        this.budgetTimer = setTimeout(async () => {
+            const controller = new AbortController();
+            this.budgetAbort = controller;
+            try {
+                await TableRegistry.checkViewBudget(plan.enabledViews,plan.views,{view:context.payload.view.view,rows},controller.signal);
+            } catch(error) {
+                if(this.budgetCheckKey !== key || controller.signal.aborted) return;
+                $('jeBudgetMessage').textContent = error.message;
+                $('jeBudgetNotice').hidden = false;
+            }
+        },180);
+    },
+    renderBudgetChoices() {
+        const box = $('jeBudgetViewList');
+        box.replaceChildren();
+        const current = Store.getViews()[this.state.editIdx]?.view;
+        for(const name of Store.getEnabledViews().filter(name=>name !== current)) {
+            const label = document.createElement('label');
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = !this.budgetDisabled.has(name);
+            checkbox.onchange = () => {
+                if(checkbox.checked) this.budgetDisabled.delete(name); else this.budgetDisabled.add(name);
+                this.markDirty();
+                this.updateSaveState();
+            };
+            label.append(checkbox,` ${name}`);
+            box.append(label);
+        }
+        $('jeBudgetViews').hidden = !box.children.length;
     },
     hasMissingSource() {
         return !!(this.sourceErrors.l || this.sourceErrors.r);
@@ -878,10 +1038,15 @@ const JoinEditor = {
         $('jePresetLeft').disabled = missingSource || !$('jeLeftTable').value;
         $('jePresetRight').disabled = missingSource || !$('jeRightTable').value;
         this.updateSuggestionButtons();
+        $('jeUndoKey').hidden = !this.keyUndo;
+        $('jeResetPreset').hidden = !this.state.contextual;
+        $('jeResetPreset').disabled = $('jePresetEnrich').disabled;
+        $('jeQuickHint').textContent = this.state.autoPreset === 'quick'
+            ? '自动选列随匹配字段和连接方式调整。' : '当前使用已选字段，可恢复快捷选列。';
         $('jeJoinShape').dataset.mode = $('jeType').value;
         $('jeTypeHint').textContent = {
             inner:'仅输出两侧匹配的行', left:'保留左表全部行', right:'保留右表全部行',
-            full:'保留两侧全部行', semi:'每条匹配的左表行只输出一次', anti:'仅输出未匹配的左表行'
+            full:'保留两侧全部行', semi:'每条匹配的左表行只输出一次，已选右表字段取第一条命中', anti:'仅输出未匹配的左表行'
         }[$('jeType').value] || '';
     },
     renderSample(request, select) {
@@ -915,28 +1080,42 @@ const JoinEditor = {
                 const effect = ['semi','anti'].includes(type) ? '。' : '，在结果中展开为多行。';
                 notes.push(`${n(stats.leftMultiple)} 条左表记录匹配多条右表记录${effect}`);
             }
-            if(stats.blankMatched) notes.push(`${n(stats.blankMatched)} 条左表记录通过含空值的键匹配。`);
+            if(stats.blankMatched) notes.push(`${n(stats.blankMatched)} 条左表记录通过含空值的键匹配。有效键匹配 ${n(stats.leftMatched-stats.blankMatched)} 条。`);
             if(!stats.matched && stats.leftRows && stats.rightRows) notes.push('两表没有匹配记录。可换一个候选键或检查对应字段的值。');
             $('jePreview').innerHTML = `<dl class="join-metrics">${metrics.map(([label,value]) =>
                 `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`
                 + notes.map(note => `<p class="join-match-note">${note}</p>`).join('');
             Object.assign(request,{type,sample:stats.sample,outRows:stats.outRows,select:null});
+            $('jeDiagnosticControls').hidden = !request.inspection.examples;
+            this.renderDiagnostics();
         }
         this.renderSample(request,select);
+    },
+    renderDiagnostics() {
+        const inspection = this._statsRequest?.inspection;
+        const kind = $('jeDiagnosticKind').value;
+        const box = $('jeDiagnosticSample');
+        if(!inspection?.examples || !kind) {
+            box.replaceChildren?.();
+            return;
+        }
+        const data = Joiner.diagnosticSample(inspection,kind,this.getCurrentConfig());
+        if(data.rows.length) box.replaceChildren(TableBuilder.buildJoinSample({...data,label:'JOIN 异常键样例'}));
+        else box.textContent = '没有此类记录。';
     },
     async updatePreview() {
         const el = $('jePreview');
         const cfg = this.getCurrentConfig();
         const relationIssue = relationSyntaxIssue(this.state.rels);
         if(this.hasMissingSource() || relationIssue) {
-            this._statsRequest = null;
+            this.resetInspection();
             el.textContent = relationIssue || '恢复或替换缺失的来源后可预览。';
             $('jeSampleCount').textContent = '';
             $('jeSample').textContent = relationIssue ? '修正关联条件后可查看样例。' : '等待来源恢复。';
             return;
         }
         if(!cfg.left || !cfg.right || !cfg.on || this.state.rels.some(r => !!r.l !== !!r.r)) {
-            this._statsRequest = null;
+            this.resetInspection();
             $('jeSampleCount').textContent = '';
             $('jeSample').textContent = '请先选好两侧的匹配字段。';
             el.textContent = cfg.left && cfg.right ? '选好两侧的匹配字段后，将显示输出行数。'
@@ -944,18 +1123,19 @@ const JoinEditor = {
             return;
         }
         // This scan depends on the data and equality keys. The connection type selects the result from it.
-        const key = JSON.stringify([Store.revision, TableRegistry.isBackground(), cfg.left, cfg.right, cfg.on]);
+        const key = JSON.stringify([Store.revision,TableRegistry.isBackground(),cfg.left,cfg.right,cfg.leftRef,cfg.rightRef,cfg.on]);
         if(this._statsRequest?.key === key) {
             this.renderInspection(this._statsRequest,cfg);
             return;
         }
-        const request = {key,revision:Store.revision};
+        this.resetInspection();
+        const request = {key,revision:Store.revision,controller:new AbortController()};
         this._statsRequest = request;
         $('jeSampleCount').textContent = '';
         $('jeSample').textContent = '正在生成样例…';
         try {
             if(TableRegistry.isBackground()) el.textContent = '正在计算匹配行数…';
-            const inspection = await TableRegistry.inspectJoin(cfg);
+            const inspection = await TableRegistry.inspectJoin(cfg,request.controller.signal);
             if(this._statsRequest !== request) return;
             if(!inspection) { request.error = '无法核对来源表与关联条件'; el.textContent = request.error; $('jeSample').textContent = ''; return; }
             request.inspection = inspection;
@@ -964,39 +1144,114 @@ const JoinEditor = {
             if(this._statsRequest === request) {
                 request.error = `无法核对结果规模：${error.message}`;
                 el.textContent = `预览失败：${error.message}`;
+                $('jeRetry').hidden = false;
                 $('jeSample').textContent = '';
             }
         } finally {
             if(this._statsRequest === request) this.updateSaveState();
         }
     },
+    resetInspection() {
+        this._statsRequest?.controller?.abort();
+        this._statsRequest = null;
+        $('jeRetry').hidden = true;
+        $('jeDiagnosticControls').hidden = true;
+        $('jeDiagnosticSample').replaceChildren?.();
+    },
     updateDependencyInfo() {
         const lName = $('jeLeftTable').value;
         const rName = $('jeRightTable').value;
         const el = $('jeDependency');
         if(!el) return;
-        const raw = new Map(TableRegistry.getAvailableRawTables().map(t => [t.name,t]));
+        const raw = TableRegistry.getAvailableRawTables();
         const parts = [];
         for(const [side, name] of [['左表',lName],['右表',rName]]) {
             if(!name) continue;
-            const view = Store.getViews().find(v => v.view === name);
+            const source = this.getSource(name);
+            const {view,table} = Joiner.findSource(raw,Store.getViews(),source.name || name,source.ref);
             const stamp = view && this.formatTime(view.updatedAt || view.createdAt);
-            const detail = raw.has(name) ? `原始表 · ${raw.get(name).headers.length} 列`
-                : view ? this.buildDependencyChain(name, raw) + (stamp ? ` · ${stamp}` : '') : '来源不可用';
-            parts.push(`<div class="dep-chain"><strong>${side} ${this.escapeHtml(name)}</strong> · ${detail}</div>`);
+            const detail = table ? `原始表 · ${table.headers.length} 列`
+                : view ? this.buildDependencyChain(view.view,raw,source.ref) + (stamp ? ` · ${stamp}` : '') : '来源不可用';
+            parts.push(`<div class="dep-chain"><strong>${side} ${this.escapeHtml(source.name || name)}</strong> · ${detail}</div>`);
         }
         el.innerHTML = parts.length ? parts.join('') : '<span class="muted">选择左右表查看结构</span>';
     },
-    buildDependencyChain(name, raw, seen=new Set(), depth=0) {
-        if(raw.has(name)) return `<span style="color:var(--success)">${this.escapeHtml(name)}</span>`;
-        const v = Store.getViews().find(x => x.view === name);
+    buildDependencyChain(name, raw, ref, seen=new Set(), depth=0) {
+        const {view:v,table} = Joiner.findSource(raw,Store.getViews(),name,ref);
+        if(table) return `<span style="color:var(--success)">${this.escapeHtml(table.name)}</span>`;
         if(!v) return `<span class="join-field-error">${this.escapeHtml(name)}（来源不可用）</span>`;
-        if(seen.has(name)) return `<span style="color:var(--danger)">${this.escapeHtml(name)} (循环)</span>`;
-        const next = new Set(seen); next.add(name);
+        if(seen.has(v.view) || depth >= 10) return `<span>${this.escapeHtml(v.view)} …</span>`;
+        const next = new Set(seen); next.add(v.view);
         const indent = '&nbsp;&nbsp;'.repeat(depth);
-        const left = this.buildDependencyChain(v.left, raw, next, depth + 1);
-        const right = this.buildDependencyChain(v.right, raw, next, depth + 1);
-        return `<b>${this.escapeHtml(name)}</b><br>${indent}├左: ${left}<br>${indent}└右: ${right}`;
+        const left = this.buildDependencyChain(v.left,raw,v.leftRef,next,depth + 1);
+        const right = this.buildDependencyChain(v.right,raw,v.rightRef,next,depth + 1);
+        return `<b>${this.escapeHtml(v.view)}</b><br>${indent}├左: ${left}<br>${indent}└右: ${right}`;
+    },
+
+    renderUpstreamRepair() {
+        const box = $('jeUpstreamRepair');
+        box.replaceChildren();
+        const cfg = this.getCurrentConfig();
+        const views = Store.getViews();
+        const raw = TableRegistry.getAvailableRawTables();
+        const {view} = Joiner.findSource(raw,views,cfg.left,cfg.leftRef);
+        box.hidden = !view || !this.state.continuedSource || !!this.repairDraft || !cfg.right;
+        if(box.hidden) return;
+        const appendButton = (label,side,col) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sm';
+            button.textContent = label;
+            button.onclick = () => this.editUpstream(views.indexOf(view),side,col);
+            box.append(button);
+        };
+        const current = this.getSource($('jeLeftTable').value).headers;
+        const right = this.getSource($('jeRightTable').value).headers;
+        const fold = name => name.normalize('NFKC').toLowerCase().replace(/[ _.-]+/g,'');
+        const wanted = new Set(right.filter(col=>!current.some(name=>fold(name)===fold(col))).map(fold));
+        const selected = Joiner.buildSelectTokens(view.select);
+        let remaining = 4;
+        for(const [side,key] of [['l','left'],['r','right']]) {
+            const source = Joiner.describeSource(raw,views,view[key],view[`${key}Ref`]);
+            for(const col of source.headers) {
+                if(!remaining || !wanted.has(fold(col)) || !canRepresentOutput({side,col}) ||
+                    selected.some(t=>t.col===col && (['r','right'].includes(t.side) ? 'r' : 'l')===side)) continue;
+                appendButton(`补入上游字段 ${view[key]}.${col}`,side,col);
+                remaining--;
+            }
+        }
+        appendButton(`编辑上游视图 ${view.view}`);
+    },
+    editUpstream(index,side,col) {
+        if(index < 0) return;
+        this.repairDraft = {
+            config:this.getCurrentConfig(),state:structuredClone(this.state),
+            enabled:$('jeEnabled').checked,budgetDisabled:[...this.budgetDisabled]
+        };
+        this.open(index);
+        if(col) {
+            this.selectColumns(side,[col],true);
+            this.renderSide(side);
+        }
+    },
+    restoreRepairDraft() {
+        const draft = this.repairDraft;
+        this.repairDraft = null;
+        this.open(-1,draft.state.prevLeft,true);
+        const {config,state} = draft;
+        Object.assign(this.state,state);
+        const left = this.savedSource(config.left,config.leftRef,'left');
+        const right = this.savedSource(config.right,config.rightRef,'right');
+        this.state.prevLeft = this.state.continuedSource = left;
+        this.state.prevRight = right;
+        this.renderSourceOptions({left,right});
+        $('jeType').value = config.type;
+        $('jeName').value = config.view;
+        $('jeEnabled').checked = draft.enabled;
+        this.budgetDisabled = new Set(draft.budgetDisabled);
+        this.renderBudgetChoices();
+        this.setDirty(state.dirty);
+        this.refreshColumns();
     },
 
     updateAll() {
@@ -1014,7 +1269,7 @@ const JoinEditor = {
         const next = sel.value;
         const prev = side === 'l' ? this.state.prevLeft : this.state.prevRight;
         if(next === prev) return;
-        const source = TableRegistry.describeSource(next);
+        const source = this.getSource(next);
         if(!source.error) {
             const cols = new Set(source.headers);
             const selected = this.state[`${side}Sel`];
@@ -1031,11 +1286,13 @@ const JoinEditor = {
             }
         }
         if(this.state.autoPreset === 'enrich') this.state.autoPreset = '';
+        this.keyUndo = null;
         if(side === 'l') this.state.prevLeft = next; else this.state.prevRight = next;
         const name = $('jeName');
         if(this.state.contextual && $('jeLeftTable').value && $('jeRightTable').value &&
             (!name.value.trim() || name.value === this.state.suggestedName)) {
-            this.state.suggestedName = this.makeUniqueName(`${$('jeLeftTable').value} · ${$('jeRightTable').value}`);
+            const {left,right} = this.getCurrentConfig();
+            this.state.suggestedName = this.makeUniqueName(`${left} · ${right}`);
             name.value = this.state.suggestedName;
         }
         this.refreshColumns();
@@ -1059,7 +1316,7 @@ const JoinEditor = {
     refreshColumns() {
         const lName = $('jeLeftTable').value;
         const rName = $('jeRightTable').value;
-        const left = TableRegistry.describeSource(lName), right = TableRegistry.describeSource(rName);
+        const left = this.getSource(lName), right = this.getSource(rName);
         this.sourceErrors = {l:left.error, r:right.error};
         $('jeLeftTable').setAttribute('aria-invalid',String(!!left.error));
         $('jeRightTable').setAttribute('aria-invalid',String(!!right.error));
@@ -1071,6 +1328,7 @@ const JoinEditor = {
         this.renderSelectedOrder();
         this.renderRels();
         this.updateDependencyInfo();
+        this.renderUpstreamRepair();
         this.loadSuggestions(lName,rName);
         this.updateAll();
     },
@@ -1092,12 +1350,9 @@ const JoinEditor = {
 
     /* ── Open / Close / Save ── */
     openFrom(source, fromView) {
-        const available = TableRegistry.getAvailableTables();
-        if(fromView && TableRegistry.getAvailableRawTables().some(table => table.name === source)) {
-            Toast.show('该视图与原始表同名，请先重命名视图再继续关联。',true);
-            return;
-        }
-        if(new Set(available).size > 1 && available.includes(source)) this.open(-1,source,fromView);
+        const sources = TableRegistry.getJoinSources();
+        const selected = sources.find(item=>item.name===source && item.ref.kind===(fromView ? 'view' : 'table'));
+        if(sources.length > 1 && selected) this.open(-1,selected.value,fromView);
     },
     open(editIdx = -1, source = '', fromView = false) {
         const p = $('joinModal'); p.classList.remove('hidden');
@@ -1105,7 +1360,17 @@ const JoinEditor = {
         this.state.continuedSource = fromView ? source : '';
         this.state.suggestedName = '';
         ModalController.activate(p, $(source ? 'jeRightTable' : 'jeName'));
-        this._statsRequest = null;
+        this.resetInspection();
+        this.keyUndo = null;
+        this.budgetDisabled = new Set();
+        this.budgetCheckKey = '';
+        clearTimeout(this.budgetTimer);
+        this.budgetAbort?.abort();
+        $('jeBudgetNotice').hidden = true;
+        $('jeSameNames').hidden = true;
+        $('jeDiagnosticKind').value = '';
+        $('jeConfirmImpact').checked = false;
+        $('jeReturningToDraft').hidden = !this.repairDraft;
         this._saveRequest = this._saveError = null;
         this.state.autoPreset = source ? 'quick' : '';
         this._presetKeys = null;
@@ -1113,8 +1378,11 @@ const JoinEditor = {
         for(const el of p.querySelectorAll('.join-body,.join-result,.join-setup')) el.scrollTop = 0;
         $('jeLSearch').value = '';
         $('jeRSearch').value = '';
+        $('jeSourceSearch').value = '';
+        $('jeKeySearch').value = '';
         document.body.classList.add('modal-open');
         this.state.editIdx = editIdx;
+        this.renderBudgetChoices();
         this.metaCache = {};
         this.viewSamples = new Map();
         this.state.selectedOrderIdx = -1;
@@ -1126,20 +1394,13 @@ const JoinEditor = {
         $('jeType').value = source ? 'left' : v.type;
         $('jeEnabled').checked = editIdx < 0 || Store.getEnabledViews().includes(v.view);
 
-        const availableTables = [...new Set(TableRegistry.getAvailableTables())];
-        ['jeLeftTable','jeRightTable'].forEach(id => {
-            const select = $(id);
-            select.replaceChildren();
-            for(const name of availableTables) select.add(new Option(name, name));
+        const sources = TableRegistry.getJoinSources();
+        this.sources = new Map(sources.map(item=>[item.value,item]));
+        const available = sources.filter(item=>!item.error);
+        this.renderSourceOptions({
+            left:editIdx < 0 ? source || available[0]?.value || '' : this.savedSource(v.left,v.leftRef,'left'),
+            right:editIdx < 0 ? (source ? '' : (available[1] || available[0])?.value || '') : this.savedSource(v.right,v.rightRef,'right')
         });
-
-        if(source) {
-            const placeholder = new Option('选择要关联的表','');
-            placeholder.disabled = true;
-            $('jeRightTable').prepend(placeholder);
-        }
-        selectSavedValue($('jeLeftTable'), editIdx < 0 ? source || availableTables[0] || '' : v.left, '来源不可用');
-        selectSavedValue($('jeRightTable'), editIdx < 0 ? (source ? '' : availableTables[1] || availableTables[0] || '') : v.right, '来源不可用');
 
         this.state.rels = v.on ? v.on.split(',').map(s => { const p=s.split('='); return {l:p[0].trim(), r:(p[1] || '').trim()}; }) : [];
         if(this.state.rels.length === 0) this.state.rels.push({l:'', r:''});
@@ -1176,10 +1437,18 @@ const JoinEditor = {
         if(!force && this.state.dirty) {
             if(!confirm('有未保存修改，确定关闭？')) return;
         }
-        this._statsRequest = null;
+        this.resetInspection();
+        clearTimeout(this.budgetTimer);
+        this.budgetAbort?.abort();
+        this.budgetCheckKey = '';
         this._saveRequest = null;
         $('joinModal').classList.add('hidden');
+        this._suggestionRequest?.abort();
         this._suggestionRequest = null;
+        if(this.repairDraft) {
+            this.restoreRepairDraft();
+            return;
+        }
         ModalController.deactivate($('joinModal'));
         document.body.classList.remove('modal-open');
     },
@@ -1200,7 +1469,6 @@ const JoinEditor = {
             updatedAt: Date.now()
         };
 
-        const rawNames = TableRegistry.getAvailableRawTables().map(t => t.name);
         const stats = this._statsRequest;
         const {enabled,issue,active,blocked,dependents} = this.activationState();
         if((enabled || dependents.length) && stats?.revision !== Store.revision) {
@@ -1209,9 +1477,9 @@ const JoinEditor = {
             return;
         }
         if(blocked) return;
-        const payload = {index:this.state.editIdx,view:nv,enabled,rawNames,disableDependents:!enabled && !!issue};
-        const plan = Store.planViewUpsert(payload);
+        const {payload,plan,impact} = this.planCurrentView(nv);
         if(!plan) return;
+        if(impact.some(item=>Store.getEnabledViews().includes(item.name)) && !$('jeConfirmImpact').checked) return;
         // A disabled source still contributes when one of its downstream views is enabled.
         if(active) {
             const request = {};
@@ -1232,7 +1500,11 @@ const JoinEditor = {
                     return;
                 }
             } catch(error) {
-                if(this._saveRequest === request) this._saveError = error.message;
+                if(this._saveRequest === request) {
+                    this._saveError = error.message;
+                    $('jeBudgetMessage').textContent = error.message;
+                    $('jeBudgetNotice').hidden = false;
+                }
                 return;
             } finally {
                 if(this._saveRequest === request) { this._saveRequest = null; this.updateSaveState(); }
@@ -1250,10 +1522,11 @@ const JoinEditor = {
             controls.forEach(section => { section.inert = false; });
         }
         const focusView = this.state.contextual && enabled ? nv.view : '';
+        const editing = this.state.editIdx > -1;
         this.setDirty(false);
         this.close(true);
         document.dispatchEvent(new CustomEvent('ota:joinChanged',{detail:{focusView}}));
-        if(saved) Toast.show(this.state.editIdx > -1 ? '视图已更新' : '视图已创建');
+        if(saved) Toast.show(editing ? '视图已更新' : '视图已创建');
         else Toast.show(`视图已保留在当前页面，本地保存失败：${Store.lastSaveError || '请备份工作区'}`, true);
     },
 

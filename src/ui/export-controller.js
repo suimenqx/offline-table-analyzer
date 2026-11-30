@@ -13,7 +13,7 @@ OTA.define('export-controller', ["runtime", "store", "exporter", "clipboard", "d
 */
 
 const ExportController = {
-    async runExport(label,task,prefix,type,extension,validate=()=>{}) {
+    async runExport(label,task,prefix,type,extension,validate=()=>{},onError) {
         if(this._exporting)return Toast.show('导出正在进行，请等待或取消');
         this._exporting=true;
         const notify=(busy,nextLabel=label)=>document.dispatchEvent(new CustomEvent('ota:backgroundJob',{detail:{busy,label:nextLabel}}));
@@ -23,10 +23,12 @@ const ExportController = {
             if(buffer==null)return;
             validate();
             Exporter.download(`${Exporter.sanitizeFilePrefix(prefix)}_${Exporter.getTimestamp()}.${extension}`,buffer instanceof Blob?buffer:new Blob([buffer],{type}),type);
-        } catch(error) {if(error.name!=='AbortError')Toast.show(`导出失败：${error.message}`,true);}
+        } catch(error) {
+            if(error.name!=='AbortError' && !onError?.(error)) Toast.show(`导出失败：${error.message}`,true);
+        }
         finally {this._exporting=false;notify(false);}
     },
-    exportExcel(mode) {
+    exportExcel(mode, scope={}) {
         let source;
         const validate=()=>source.validate();
         return this.runExport('正在准备导出数据…',async updateLabel=>{
@@ -34,14 +36,21 @@ const ExportController = {
             if(!source)return null;
             validate();
             updateLabel(TableRegistry.isBackground()?'正在后台生成 Excel…':'正在生成 Excel…');
-            if(TableRegistry.isBackground())return BackgroundService.export(TableRegistry.getBackgroundInput(),mode);
+            if(TableRegistry.isBackground())return BackgroundService.export(TableRegistry.getBackgroundInput(),mode,scope);
             const doc=Store.getDocument();
             const tables=QueryService.getExportTables({
                 rawTables:TableRegistry.getQueryTables(), globalViews:Store.getViews(), ui:Store.getActiveUI(),
                 docId:doc?.id, sourceRevision:doc?.sourceRevision, viewRevision:Store.viewRevision,
-            },mode);
+            },mode,scope);
             return Exporter.createExcelBytes(tables);
-        },this._getPrefix(mode),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xlsx',validate);
+        },this._getPrefix(scope.table || mode),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xlsx',validate,
+        error => {
+            if(!error.unavailableViews?.length || !this._onUnavailable) return false;
+            this._onUnavailable(error.unavailableViews, scope.table ? null : () => this.exportExcel(mode,{
+                ...scope,omitViews:[...(scope.omitViews || []),...error.unavailableViews.map(view=>view.name)]
+            }));
+            return true;
+        });
     },
     exportJson(payload,prefix) {
         const bytes=(payload.docs || []).reduce((sum,doc)=>sum+(doc.raw || '').length*2,0);
@@ -70,9 +79,10 @@ const ExportController = {
     /**
      * Bind export buttons. Called once from App.init().
      */
-    init({prepareSource}={}) {
+    init({prepareSource,onUnavailable}={}) {
         // App supplies source preparation; export never reaches into App state.
         this._prepareSource=prepareSource;
+        this._onUnavailable=onUnavailable;
         // Copy settings popover
         const copySettingsBtn = $('copySettingsBtn');
         const copySettingsPopover = $('copySettingsPopover');
@@ -168,7 +178,7 @@ const ExportController = {
         const exportCfgBtn = $('exportConfigBtn');
         if (exportCfgBtn) exportCfgBtn.onclick = () => Exporter.toJson({
             kind: 'table-tool-config',
-            globalViews: Store.getViews(),
+            globalViews: Store.getViews().map(view=>Store.portableView(view)),
             docs: Store.state.docs.map(d => ({ id: d.id, title: d.title, ui: d.ui }))
         }, ExportController._getPrefix('config'));
 

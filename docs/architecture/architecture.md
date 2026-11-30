@@ -151,6 +151,16 @@ The preview table header opens a contextual draft in JoinEditor with the current
 
 TableRegistry routes a draft's equality-key inspection to Joiner in the active query context. A full-source scan counts left coverage, multiple matches and matches on keys containing empty values. It retains bounded sample groups for each output kind. JoinEditor reuses the inspection for the same sources, conditions and project revision, including pending requests. Changing the connection type selects the applicable counts and samples, and changing projection updates the same samples.
 
+### JOIN source identity and result integrity (2026-11-30)
+
+**Decision.** Schema 22 accepts optional `id`, `leftRef`, and `rightRef` fields on JOIN definitions. A saved reference to a derived view carries its project-local ID. A saved raw reference carries the original table name and the participating card IDs. Card order and display labels may change without rebinding that reference. A changed pool membership requires an explicit source selection. Store remaps card IDs when importing a workspace or duplicating a project. Portable view and configuration JSON carry source kinds and names for reuse across projects.
+
+Legacy definitions without references resolve an unambiguous name through the existing project catalog. A same-name collision makes such a reference unavailable until the user selects the source again. The first save with a typed derived reference assigns an ID to a legacy target if needed. This extends the accepted schema-22 shape and keeps earlier schema fixtures readable.
+
+Joiner shares source lookup and schema checks across description and execution. Missing output fields invalidate dependent views alongside missing keys and sources. Store commits the edited view and explicitly confirmed downstream deactivations together. QueryService lists unavailable views in the selected export scope. ExportController resumes partial export only for omissions the user accepted. A view-specific export derives the complete filtered result for that view through the same Window or Worker pipeline.
+
+QueryService keeps one bounded execution cache per live raw-table snapshot and view-definition set. It reuses upstream results across statistics and materialization and checks current output limits on a cached result. The cache retains up to the existing aggregate cell budget. Draft inspection and recommendation requests cancel superseded jobs during preparation or while queued. A Worker scan already running can complete before the next scan starts. The designer ignores obsolete responses and provides retry for a failed current inspection.
+
 ### Cross-card JOIN editor catalog (2026-11-23)
 
 **Decision:** TableRegistry retains only source-versioned table names and headers for parsed cards, then calls the existing pure `QueryService.computePool` contract to expose the current project table catalog to JoinEditor. This keeps card order, visibility and same-name structure rules identical to Worker execution without adding row data to the catalog; background sessions keep full rows in the Worker.

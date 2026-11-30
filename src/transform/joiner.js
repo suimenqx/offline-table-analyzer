@@ -24,6 +24,22 @@ const PROFILE_COLUMNS = 96;
 const indexHeaders = headers => new Map(headers.map((name,i) => [name,i]));
 const normalizeName = name => name.normalize('NFKC').toLowerCase().replace(/[\s_.-]+/gu, '');
 const keySuffix = name => name.match(/(?:identifier|number|code|key|id|编号|编码|标识|单号|序号)$/u)?.[0] || '';
+const sideOf = token => token.side === 'right' || token.side === 'r' ? 'r' : 'l';
+const sameCards = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(id => b.includes(id));
+
+function checkProjection(tokens, left, right) {
+    if(!tokens.length) return '没有配置输出字段';
+    const missing = tokens.filter(token => !(sideOf(token) === 'r' ? right : left).includes(token.col));
+    return missing.length ? `缺少输出字段 ${missing.map(t => `${sideOf(t) === 'r' ? '右表' : '左表'}.${t.col}`).join('、')}` : '';
+}
+
+function rowLimit(columns, maxCells) {
+    return Math.min(Joiner.MAX_ROWS,Math.floor(Math.min(Joiner.MAX_CELLS,maxCells ?? Joiner.MAX_CELLS) / columns));
+}
+
+function assertRowLimit(view, rows, budget) {
+    if(rows > budget) throw new Error(`视图“${view}”预计 ${rows.toLocaleString('zh-CN')} 行，超过当前行数或单元格预算（最多 ${budget.toLocaleString('zh-CN')} 行），请减少输出列或收紧关联条件`);
+}
 function columnProfiles(table, otherNames) {
     const count = Math.min(PROFILE_ROWS, table.rows.length);
     const indexes = Array.from({length:count}, (_, i) =>
@@ -34,12 +50,12 @@ function columnProfiles(table, otherNames) {
         return {header, index, name, suffix, priority:(suffix ? 2 : 0) + Number(otherNames.has(name))};
     });
     return columns.sort((a,b) => b.priority - a.priority).slice(0, PROFILE_COLUMNS).map(col => {
-        const values = new Set();
+        const values = new Map();
         let usable = 0;
         for(const i of indexes) {
             const value = table.rows[i][col.index];
             if(value == null || (typeof value === 'string' && (value.length > 256 || !value.trim()))) continue;
-            values.add(value);
+            values.set(value,(values.get(value) || 0) + 1);
             usable++;
         }
         return {...col, values, usable, duplicates:usable - values.size};
@@ -50,7 +66,13 @@ function rankPair(l, r, leftName, rightName, exhaustive) {
     const sameName = l.name === r.name;
     const identifiers = !!l.suffix && !!r.suffix;
     let common = 0;
-    for(const value of l.values) if(r.values.has(value)) common++;
+    let leftMatches = 0;
+    const shared = [];
+    for(const [value,count] of l.values) if(r.values.has(value)) {
+        common++;
+        leftMatches += count;
+        if(shared.length < 3) shared.push(String(value).slice(0,30));
+    }
     if(!common && (exhaustive || !(sameName && identifiers))) return null;
     const distinct = Math.min(l.values.size, r.values.size);
     if(l.values.size === 1 && r.values.size === 1 && l.duplicates && r.duplicates) return null;
@@ -58,17 +80,17 @@ function rankPair(l, r, leftName, rightName, exhaustive) {
     const rightUniqueness = r.values.size / r.usable;
     if(!identifiers && (distinct < 2 || (!sameName && (common < 3 || coverage < 0.6 || rightUniqueness < 0.75)))) return null;
     const qualified = identifiers && (l.name.slice(0, -l.suffix.length) === rightName || r.name.slice(0, -r.suffix.length) === leftName);
-    const score = (sameName ? 4 : 0) + (identifiers ? 5 : 0) + (qualified ? 4 : 0) +
+    const score = (sameName ? 4 : 0) + (identifiers ? 5 : 0) + (qualified ? 7 : 0) +
         coverage * 5 + rightUniqueness * 3 + Math.min(3, Math.log2(common + 1));
-    return {l:l.header, r:r.header, common, leftSampled:l.usable, rightSampled:r.usable,
+    return {l:l.header, r:r.header, common, shared, leftMatches, leftSampled:l.usable, rightSampled:r.usable,
         leftDuplicates:l.duplicates, rightDuplicates:r.duplicates,
-        nameReason:sameName ? '字段同名' : identifiers ? '标识字段名称相关' : '样本值相近', score};
+        nameReason:qualified ? '字段名指向对侧来源' : sameName ? '字段同名' : identifiers ? '两侧均为标识字段' : '样本值相近', score};
 }
 
 // Use the same header normalization and cell lookup for saved JOINs and designer examples.
 function projection(tokens, left, right) {
     const columns = tokens.map(t => {
-        const side = t.side === 'right' || t.side === 'r' ? 'r' : 'l';
+        const side = sideOf(t);
         return {side, index:(side === 'r' ? right : left).get(t.col)};
     });
     return {headers:TableUtils.ensureUniqueHeaders(tokens.map(t => t.alias || t.col || t.raw)),
@@ -85,37 +107,77 @@ const Joiner = {
         if(cells > this.MAX_CELLS) issues.push(`${cells.toLocaleString('zh-CN')} 个单元格超过上限 ${this.MAX_CELLS.toLocaleString('zh-CN')} 个`);
         return issues.join('，');
     },
+    findSource(rawTables, views, name, ref) {
+        const raw = ref?.kind === 'view' ? [] : rawTables.filter(table => {
+            if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
+                return table.joinSource?.table === ref.table && sameCards(table.joinSource.cardIds,ref.cardIds);
+            }
+            return table.name === name;
+        });
+        const derived = ref?.kind === 'table' ? [] : views.filter(view => view &&
+            (ref?.kind === 'view' && ref.id ? view.id === ref.id : view.view === name));
+        if(raw.length + derived.length > 1) return {error:`来源“${name}”有多个同名对象，请重新选择来源`};
+        if(raw.length) return {table:raw[0]};
+        if(derived.length) return {view:derived[0]};
+        return {error:`来源“${name}”不在当前表池`};
+    },
+    describeSource(rawTables, views, name, ref, stack=[], memo=new Map()) {
+        const source = this.findSource(rawTables,views,name,ref);
+        if(source.error) return {headers:[],error:source.error};
+        if(source.table) return {headers:source.table.headers};
+        return this.describeView(rawTables,source.view,views,stack,memo);
+    },
     describeView(rawTables, cfg, views=[], stack=[], memo=new Map()) {
-        if (!cfg || stack.includes(cfg.view)) return {headers:[], error:'视图引用无效'};
-        if (memo.has(cfg.view)) return memo.get(cfg.view);
-        const resolve = name => {
-            const raw = rawTables.find(table => table.name === name);
-            if (raw) return {headers:raw.headers};
-            const view = views.find(item => item && item.view === name);
-            return view ? this.describeView(rawTables, view, views, [...stack, cfg.view], memo)
-                : {headers:[], error:`来源“${name}”不在当前表池`};
-        };
-        const left = resolve(cfg.left), right = resolve(cfg.right);
+        if(!cfg || stack.includes(cfg.view)) return {headers:[],error:'视图引用无效或形成循环',repairView:cfg?.view};
+        if(memo.has(cfg)) return memo.get(cfg);
+        const next = [...stack,cfg.view];
+        const left = this.describeSource(rawTables,views,cfg.left,cfg.leftRef,next,memo);
+        const right = this.describeSource(rawTables,views,cfg.right,cfg.rightRef,next,memo);
         let result = [left,right].find(source => source.error);
-        if (!result) {
+        if(!result) {
             const {error} = checkRelations(cfg, left.headers, right.headers);
-            result = error ? {headers:[], error, invalidRelation:true} : {
-                headers:TableUtils.ensureUniqueHeaders(this.buildSelectTokens(cfg.select).map(token => token.alias || token.col || token.raw))
-            };
+            const tokens = this.buildSelectTokens(cfg.select);
+            const outputError = checkProjection(tokens,left.headers,right.headers);
+            if(error) result = {headers:[],error,invalidRelation:true};
+            else if(outputError) result = {headers:[],error:`视图“${cfg.view}”${outputError}`};
+            else result = {headers:TableUtils.ensureUniqueHeaders(tokens.map(token => token.alias || token.col || token.raw))};
         }
-        memo.set(cfg.view, result);
+        if(result.error && !result.repairView) result = {...result,repairView:cfg.view};
+        memo.set(cfg,result);
         return result;
     },
     getHeaders(rawTables,cfg,views=[],stack=[]) {
         return this.describeView(rawTables,cfg,views,stack).headers;
     },
-    resolve(name, rawTables, views, stack=[]) {
-        if(stack.includes(name)) return null; 
-        const raw = rawTables.find(t=>t.name===name);
-        if(raw) return raw;
-        const v = views.find(v=>v.view===name);
-        if(v) return this.run(rawTables, v, views, [...stack, name]);
-        return null;
+    resolve(name, rawTables, views, stack=[], ref, execution) {
+        const source = this.findSource(rawTables,views,name,ref);
+        if(source.table) return source.table;
+        if(!source.view || stack.includes(source.view.view)) return null;
+        if(execution) return execution.run(source.view,{},stack);
+        return this.run(rawTables,source.view,views,stack);
+    },
+    createExecution(rawTables, views) {
+        const tables = new Map();
+        let retained = 0;
+        const execution = {
+            rowCount:name=>tables.get(name)?.rows.length,
+            run:(cfg, limits={}, stack=[]) => {
+                if(stack.includes(cfg.view)) return null;
+                if(tables.has(cfg.view)) {
+                    const table = tables.get(cfg.view);
+                    assertRowLimit(cfg.view,table.rows.length,rowLimit(table.headers.length,limits.maxCells));
+                    return table;
+                }
+                const table = this.run(rawTables,cfg,views,stack,limits,execution);
+                const cells = table ? table.rows.length * table.headers.length : 0;
+                if(table && retained + cells <= this.MAX_CELLS) {
+                    tables.set(cfg.view,table);
+                    retained += cells;
+                }
+                return table;
+            }
+        };
+        return execution;
     },
     parseSelectToken(token) {
         const raw = (token || '').trim();
@@ -153,10 +215,17 @@ const Joiner = {
     },
     hasDependencyCycle(cfg, views=[], rawNames=[]) {
         const graph = new Map();
-        views.forEach(view => {
-            if(view && view.view && view.view !== cfg.view) graph.set(view.view, [view.left, view.right].filter(name => !rawNames.includes(name)));
-        });
-        graph.set(cfg.view, [cfg.left, cfg.right].filter(name => !rawNames.includes(name)));
+        const definitions = [...views.filter(view => view?.view && view.view !== cfg.view),cfg];
+        const byId = new Map(definitions.filter(view => view.id).map(view => [view.id,view.view]));
+        for(const view of definitions) {
+            const edges = ['left','right'].map(side => {
+                const ref = view[`${side}Ref`];
+                if(ref?.kind === 'table') return null;
+                if(ref?.kind === 'view') return ref.id ? byId.get(ref.id) : view[side];
+                return rawNames.includes(view[side]) ? null : view[side];
+            }).filter(Boolean);
+            graph.set(view.view,edges);
+        }
         const visiting = new Set(), visited = new Set();
         const walk = name => {
             if(visiting.has(name)) return true;
@@ -169,9 +238,9 @@ const Joiner = {
         };
         return walk(cfg.view);
     },
-    suggestKeys(rawTables, leftName, rightName, views=[]) {
-        const left = this.resolve(leftName, rawTables, views);
-        const right = leftName === rightName ? left : this.resolve(rightName, rawTables, views);
+    suggestKeys(rawTables, leftName, rightName, views=[], {leftRef,rightRef,execution}={}) {
+        const left = this.resolve(leftName,rawTables,views,[],leftRef,execution);
+        const right = this.resolve(rightName,rawTables,views,[],rightRef,execution);
         if(!left || !right) return [];
         const names = table => new Set(table.headers.map(normalizeName));
         const ls = columnProfiles(left, names(right)), rs = columnProfiles(right, names(left));
@@ -194,13 +263,14 @@ const Joiner = {
         });
         return {headers:output.headers,rows};
     },
-    stats(rawTables, cfg, views=[], stack=[], {samples=false}={}) {
-        const inspection = this.inspect(rawTables,cfg,views,stack,{samples});
+    stats(rawTables, cfg, views=[], stack=[], options={}) {
+        const inspection = this.inspect(rawTables,cfg,views,stack,options);
         return inspection && this.summarizeInspection(inspection,cfg.type);
     },
-    inspect(rawTables, cfg, views=[], stack=[], {samples=false}={}) {
-        const L = this.resolve(cfg.left, rawTables, views, stack);
-        const R = this.resolve(cfg.right, rawTables, views, stack);
+    inspect(rawTables, cfg, views=[], stack=[], {samples=false,execution}={}) {
+        const next = [...stack,cfg.view];
+        const L = this.resolve(cfg.left,rawTables,views,next,cfg.leftRef,execution);
+        const R = this.resolve(cfg.right,rawTables,views,next,cfg.rightRef,execution);
         if(!L || !R) return null;
         const pairs = this.parsePairs(cfg, L, R);
         if(!pairs.length) return null;
@@ -219,7 +289,7 @@ const Joiner = {
         let firstExpansion;
         const leftKeys = new Set();
         const lMap = new Map(L.headers.map((h,i)=>[h,i]));
-        const examples = {matched:[], semi:[], leftOnly:[], rightOnly:[]};
+        const examples = {matched:[], semi:[], leftOnly:[], rightOnly:[], duplicate:[], blank:[]};
         const leftFields = pairs.map(p => p[0]);
         const leftIndexes = leftFields.map(field => lMap.get(field));
         L.rows.forEach((lr, index) => {
@@ -231,11 +301,19 @@ const Joiner = {
                 leftMatched++;
                 if(matches.length > 1) leftMultiple++;
                 if(samples) {
-                    if(leftIndexes.some(i => lr[i] == null || lr[i] === '')) blankMatched++;
+                    const blank = leftIndexes.some(i => lr[i] == null || lr[i] === '');
+                    if(blank) blankMatched++;
                     const count = Math.min(SAMPLE_ROWS - examples.matched.length,matches.length);
-                    if(!count && examples.semi.length === SAMPLE_ROWS && (firstExpansion || matches.length === 1)) return;
+                    const duplicate = matches.length > 1 && examples.duplicate.length < SAMPLE_ROWS;
+                    const keepBlank = blank && examples.blank.length < SAMPLE_ROWS;
+                    if(!count && examples.semi.length === SAMPLE_ROWS && !duplicate && !keepBlank) return;
                     const first = {l:lr,r:matches[0],kind:'matched',index,matchCount:matches.length};
                     if(examples.semi.length < SAMPLE_ROWS) examples.semi.push(first);
+                    if(duplicate) {
+                        examples.duplicate.push(first);
+                        if(examples.duplicate.length < SAMPLE_ROWS) examples.duplicate.push({...first,r:matches[1]});
+                    }
+                    if(keepBlank) examples.blank.push(first);
                     if(matches.length > 1 && !firstExpansion) firstExpansion = first;
                     if(count) examples.matched.push(first);
                     for(let i = 1; i < count; i++) examples.matched.push({...first,r:matches[i]});
@@ -260,6 +338,27 @@ const Joiner = {
             result.examples = {...examples,firstExpansion,leftHeaders:L.headers,rightHeaders:R.headers};
         }
         return result;
+    },
+    diagnosticSample(inspection, kind, cfg) {
+        const {leftHeaders,rightHeaders} = inspection.examples;
+        const pairs = this.parsePairs(cfg,{headers:leftHeaders},{headers:rightHeaders});
+        const left = indexHeaders(leftHeaders), right = indexHeaders(rightHeaders);
+        const columns = new Map();
+        for(const [l,r] of pairs) {
+            columns.set(`左·${l}`,{side:'l',index:left.get(l)});
+            columns.set(`右·${r}`,{side:'r',index:right.get(r)});
+        }
+        for(const token of this.buildSelectTokens(cfg.select)) {
+            const side = sideOf(token), label = `${side === 'l' ? '左' : '右'}·${token.col}`;
+            if(!columns.has(label) && columns.size < pairs.length * 2 + 4) {
+                columns.set(label,{side,index:(side === 'l' ? left : right).get(token.col)});
+            }
+        }
+        const rows = (inspection.examples[kind] || []).map(pair=>({
+            kind:pair.kind,matchCount:pair.matchCount,
+            cells:[...columns.values()].map(col=>pair[col.side]?.[col.index] ?? '')
+        }));
+        return {headers:[...columns.keys()],rows};
     },
     summarizeInspection(inspection, type) {
         const {matched,leftMatched,leftOnly,rightOnly,leftRows,rightRows,leftMultiple,blankMatched,examples} = inspection;
@@ -290,17 +389,18 @@ const Joiner = {
         }
         return result;
     },
-    run(rawTables, cfg, views=[], stack=[], limits={}) {
-        const L = this.resolve(cfg.left, rawTables, views, stack);
-        const R = this.resolve(cfg.right, rawTables, views, stack);
+    run(rawTables, cfg, views=[], stack=[], limits={}, execution) {
+        const next = [...stack,cfg.view];
+        const L = this.resolve(cfg.left,rawTables,views,next,cfg.leftRef,execution);
+        const R = this.resolve(cfg.right,rawTables,views,next,cfg.rightRef,execution);
         if(!L || !R) return null;
 
         const pairs = this.parsePairs(cfg, L, R);
         const cols = this.buildSelectTokens(cfg.select);
-        if(!pairs.length || !cols.length) return null;
+        if(!pairs.length || checkProjection(cols,L.headers,R.headers)) return null;
 
         const existenceOnly = cfg.type === 'semi' || cfg.type === 'anti';
-        const rowBudget = Math.min(this.MAX_ROWS, Math.floor(Math.min(this.MAX_CELLS,limits.maxCells ?? this.MAX_CELLS) / cols.length));
+        const rowBudget = rowLimit(cols.length,limits.maxCells);
         const rIdx = new Map();
         const rMap = new Map(R.headers.map((h,i)=>[h,i]));
         const rightKeys = pairs.map(pair => pair[1]);
@@ -332,7 +432,7 @@ const Joiner = {
             }
         });
         if(keepRight) for(const [key,bucket] of rIdx) if(!matchedKeys.has(key)) outRows += bucket.length;
-        if(outRows > rowBudget) throw new Error(`视图“${cfg.view}”预计 ${outRows.toLocaleString('zh-CN')} 行，超过当前行数或单元格预算（最多 ${rowBudget.toLocaleString('zh-CN')} 行），请减少输出列或收紧关联条件`);
+        assertRowLimit(cfg.view,outRows,rowBudget);
         const output = projection(cols, lMap, rMap);
         const rows = [];
         for(const {left,bucket} of groups) for(const right of bucket) rows.push(output.cells({l:left,r:right}));

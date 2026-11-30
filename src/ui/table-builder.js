@@ -3,9 +3,9 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
    preview tables. Extracted from app.js to keep the App orchestrator lean. */
 
 const TableBuilder = {
-    buildJoinSample({headers,rows}) {
+    buildJoinSample({headers,rows,label='JOIN 结果样例'}) {
         const table = createEl('table');
-        table.setAttribute('aria-label','JOIN 结果样例');
+        table.setAttribute('aria-label',label);
         const head = table.createTHead().insertRow();
         const addHeading = (row, label, scope) => {
             const th = createEl('th');

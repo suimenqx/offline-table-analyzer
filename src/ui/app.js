@@ -248,6 +248,7 @@ const App = {
                 const focusView = event.detail?.focusView;
                 if(focusView && Store.getDocument()) {
                     const name = `JOIN:${focusView}`;
+                    if(this._joinOnly?.cardId === Store.getDocument().id) this._joinOnly.name = name;
                     this._joinFocus = {name,cardId:Store.getDocument().id};
                     dispatch('ui:set',{key:'previewTable',value:name});
                 }
@@ -270,7 +271,8 @@ const App = {
         FilterController.init();
         ModalController.init();
         TabController.init();
-        ExportController.init({prepareSource:()=>this.prepareExport()});
+        ExportController.init({prepareSource:()=>this.prepareExport(),
+            onUnavailable:(views,exportRemaining)=>this.showJoinExportIssue(views,exportRemaining)});
 
         this.bindSidebar(); this.bindAccordions();
         this.bind(); this.renderTabs(); this.loadDoc();
@@ -1212,16 +1214,50 @@ validflag Time      Level   Message                 Code
             const cfg = Store.getViews().find(v => v.view === n);
             const status = Joiner.describeView(catalog, cfg, Store.getViews());
             const reason = this.escapeHtml(status.error || '');
-            if (status.invalidRelation) warnings.add(status.error);
+            if (status.error) warnings.add(`${n} · ${status.error}`);
             const label = status.error ? ' · 不可用' : '';
             return `<span class="chip${status.error ? ' view-unavailable' : ''}" title="${reason}">${this.escapeHtml(n)}${label}</span>`;
         }).join('') : `<span class="placeholder">${viewNames.length ? '选择要启用的视图' : '创建第一个 JOIN 视图'}</span>`;
         const notice = $('joinWarning');
         if (notice) {
-            const message = warnings.size ? [...warnings, '请恢复关联列，或在分析规则中修改或停用视图。'].join('\n') : '';
+            const message = warnings.size ? [...warnings, '请恢复来源或字段，也可在管理中停用受影响的视图。'].join('\n') : '';
             if (notice.textContent !== message) notice.textContent = message;
             notice.hidden = !message;
         }
+    },
+
+    showJoinExportIssue(views,exportRemaining) {
+        const names = new Set(views.map(view=>view.name));
+        const rows = views.map(view=>`<li><strong>${escapeHtml(view.name)}</strong> · ${escapeHtml(view.error)}</li>`).join('');
+        ModalController.show('有 JOIN 视图无法导出',`
+            <ul class="join-export-issues">${rows}</ul>
+            <div class="join-export-actions">
+                <button type="button" id="repairJoinExport">修复视图</button>
+                <button type="button" id="disableJoinExport">停用这些视图</button>
+                ${exportRemaining ? '<button type="button" id="exportRemainingJoin">只导出其余表</button>' : ''}
+            </div>`);
+        $('repairJoinExport').onclick = () => {
+            const index = Store.getViews().findIndex(view=>view.view === (views[0].repairView || views[0].name));
+            ModalController.close();
+            if(index >= 0) JoinEditor.open(index);
+        };
+        $('disableJoinExport').onclick = () => {
+            dispatch('view:setEnabled',{enabledViews:Store.getEnabledViews().filter(name=>!names.has(name))});
+            ModalController.close();
+        };
+        if(exportRemaining) $('exportRemainingJoin').onclick = () => {ModalController.close();exportRemaining();};
+    },
+
+    showOnlyJoin(name) {
+        const cardId = Store.getDocument()?.id;
+        const previous = this._joinOnly;
+        this._joinOnly = name ? {name,cardId} : null;
+        const target = name || previous?.name;
+        if(target) {
+            this._joinFocus = {name:target,cardId};
+            dispatch('ui:set',{key:'previewTable',value:target});
+        }
+        this.requestRender();
     },
 
     renderTabs() { TabController.render(); },
@@ -1426,9 +1462,13 @@ validflag Time      Level   Message                 Code
         // Retain displayed columns for the column picker. QueryService owns full export results.
         this.rendered = processedTables.map(({table, res}) => ({name:table.name, ...res}));
         const singleTableView = this.shouldUseSingleTableView(combined);
-        const activeTableName = this.syncPreviewTablePicker(combined, singleTableView);
-        const tablesToRender = singleTableView
-            ? processedTables.filter(({table}) => table.name === activeTableName).slice(0, 1)
+        const isolated = this._joinOnly?.cardId === Store.getDocument()?.id &&
+            combined.some(table=>table.name === this._joinOnly.name) ? this._joinOnly : null;
+        this._joinOnly = isolated;
+        const activeTableName = this.syncPreviewTablePicker(combined,singleTableView && !isolated);
+        const visibleTable = isolated?.name || activeTableName;
+        const tablesToRender = isolated || singleTableView
+            ? processedTables.filter(({table}) => table.name === visibleTable).slice(0, 1)
             : processedTables;
         const joinSources = new Set(TableRegistry.getAvailableTables());
         let joinHeader;
@@ -1490,6 +1530,20 @@ validflag Time      Level   Message                 Code
                 button.textContent = t.isView ? '继续关联' : '关联其他表';
                 button.onclick = event => { event.stopPropagation(); JoinEditor.openFrom(joinSource,t.isView); };
                 tableActions.appendChild(button);
+            }
+            if(t.isView) {
+                const actions = [
+                    [isolated ? '返回全部表' : '只看此结果',()=>this.showOnlyJoin(isolated ? '' : t.name)],
+                    ['导出此结果',()=>ExportController.exportExcel('preview',{table:t.name})]
+                ];
+                for(const [label,perform] of actions) {
+                    const button = createEl('button','sm table-join-action');
+                    button.type = 'button';
+                    button.textContent = label;
+                    if(label === '导出此结果') button.title = '仅导出此视图的全部筛选行与显示列';
+                    button.onclick = event => {event.stopPropagation();perform();};
+                    tableActions.appendChild(button);
+                }
             }
             this.appendPreviewModeToggle(tableActions, t.name, mode);
             tableActions.appendChild(collapseBtn);

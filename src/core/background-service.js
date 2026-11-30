@@ -54,14 +54,27 @@ const BackgroundService = {
                 try {
                     if(message.type==='start') job.handlers.start?.(message.value);
                     else if(message.type==='chunk') {job.handlers.chunk?.(message.value);worker.postMessage({ack:message.id});}
-                    else {lane.jobs.delete(message.id);if(message.error)job.reject(new Error(message.error));else job.resolve(message.value);}
+                    else {
+                        lane.jobs.delete(message.id);
+                        if(message.error) job.reject(Object.assign(new Error(message.error),{unavailableViews:message.unavailableViews}));
+                        else job.resolve(message.value);
+                    }
                 } catch(error) {lane.jobs.delete(message.id);job.reject(error);worker.postMessage({ack:message.id});}
             };
             lanes.set(name,lane);
         }
         return lane.ready.then(()=>new Promise((resolve,reject)=>{
-            const id=++nextId;lane.jobs.set(id,{resolve,reject,handlers,kind});
-            try {lane.worker.postMessage({id,kind,payload});} catch(error) {lane.jobs.delete(id);reject(error);}
+            const signal = handlers.signal;
+            if(signal?.aborted) return reject(abortError());
+            const id=++nextId;
+            const abort = () => {
+                if(lane.jobs.delete(id)) lane.worker.postMessage({cancel:id});
+                reject(abortError());
+            };
+            const finish = settle => value => {signal?.removeEventListener('abort',abort);settle(value);};
+            lane.jobs.set(id,{resolve:finish(resolve),reject:finish(reject),handlers,kind});
+            signal?.addEventListener('abort',abort,{once:true});
+            try {lane.worker.postMessage({id,kind,payload});} catch(error) {lane.jobs.delete(id);finish(reject)(error);}
         }));
     },
     async parse({text,options={},key,sourceRevision,config,readLocalDataset}) {
@@ -101,19 +114,20 @@ const BackgroundService = {
         const tables=await this.request('query',this.workerPayload(input));
         return {tables, parsed};
     },
-    async export(input,mode) {
+    async export(input,mode,scope) {
         input=snapshotInput(input);
         await this.prepare(input);
         const payload=this.workerPayload(input);
         const versions=new Map((input.cards || []).map(card=>[card.id,cardVersion(card)]));
         const visible=payload.visible.map(card=>({...card,version:versions.get(card.id)}));
-        return this.request('excel',{...payload,visible,mode});
+        return this.request('excel',{...payload,visible,mode,scope});
     },
-    async joinRequest(kind,input,cfg,samples=false) {
+    async joinRequest(kind,input,cfg,samples=false,signal) {
         input=snapshotInput(input);
         const config={...cfg};
         await this.prepare(input);
-        return this.request(kind,{...this.workerPayload(input),cfg:config,samples});
+        if(signal?.aborted) throw abortError();
+        return this.request(kind,{...this.workerPayload(input),cfg:config,samples},{signal});
     },
     stats(input,cfg,samples=false) {return this.joinRequest('stats',input,cfg,samples);},
     storage(kind,payload) {return this.request(kind,payload,{},'storage');}

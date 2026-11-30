@@ -290,6 +290,8 @@ To start from a preview table, click **关联其他表** in its header. The desi
 
 **保存并查看** opens the new enabled result in the project preview. Use **继续关联** in its header to use that result as the left source for another view. The new draft starts with the upstream view's columns in their existing order. Keep the fields required by the next match in the upstream view. The downstream view can use those fields for matching with its own output selection.
 
+If a likely next key exists on an upstream table, the designer offers **补入上游字段**. Review and save the upstream edit to return to the original draft. You can also open the upstream editor directly to choose another field. The preview header offers **只看此结果** and **导出此结果**. The latter exports all matching rows and displayed columns of the selected result across all pages.
+
 ### 8.1 Sources and match conditions
 
 1. Name the view and choose its left and right sources. A source can be a parsed table or a saved JOIN view. A new view starts with two different sources when available.
@@ -304,8 +306,8 @@ To start from a preview table, click **关联其他表** in its header. The desi
    | Semi | One row per matched left row, using the first match for right-side fields |
    | Anti | Each unmatched left row |
 
-3. Pick one field from each source, or choose a pair under **Recommended keys** (推荐关联键). Each suggestion explains the name or value evidence, shared sample values and repeat counts. **采用** uses the pair as the match condition. **试用** replaces the draft conditions and **追加条件** combines the pair with the existing ones. **Match same-name fields** (匹配同名字段) pairs fields by name. All configured pairs must match for a compound key.
-4. Check **Match preview** (匹配预览). It shows the left-side coverage, output rows, matching pairs and unmatched rows from the full sources. It calls out left records with multiple right matches and those matched by keys containing empty values. Check this when the result should contain one row per left record.
+3. Search the source dropdowns or the manual match fields when there are many options. **Recommended keys** (推荐关联键) gives sample overlap, repeated right values, and examples. **采用** uses a pair. **试用** replaces the conditions, **恢复上组条件** brings the previous choice back, and **追加条件** requires both the new and existing conditions. When several same-name fields are available, choose which ones must match.
+4. Check **Match preview** (匹配预览). It shows left-side coverage, output rows, matching pairs, unmatched rows, repeated matches, and valid versus empty-key matches. **查看异常键** shows bounded examples in the selected category, including unmatched records excluded by the JOIN type. The JOIN reads all source rows. The preview applies display filters to the resulting tables. If the inspection fails, use **重试匹配预览**.
 
 ### 8.2 Output fields and order
 
@@ -328,6 +330,10 @@ The footer identifies the next item needed to save, including incomplete conditi
 **Enable in this project** (在当前工程启用) is selected for a new view. Clear it to save the definition for later. Editing a saved view starts with its current enabled setting.
 
 The footer shows the expected rows, selected columns and cells for the current data. A JOIN can produce up to 1,000,000 rows. Displayed source tables and enabled JOIN results share an 8,000,000-cell preview budget before filtering. Both the designer and the enable dialog check the proposed selection before applying it. If the result exceeds a limit, narrow the match, reduce the columns, or save the definition with **Enable in this project** cleared. A disabled definition can still supply another view. When a source definition itself is too large or unavailable, the footer identifies enabled dependents that will also be turned off when you save it disabled.
+
+The designer checks the aggregate size as soon as it has enough information. Its budget controls can focus the output picker, turn off enabling for this draft, or propose disabling other views when saving. For an upstream edit that breaks downstream fields, the footer lists the affected views and asks you to confirm the deactivation of enabled dependents before saving.
+
+References saved by the designer remember the source type and local identity. Legacy definitions with ambiguous names need a source selection. If a saved view is unavailable, Excel export lists the affected views and offers repair, deactivation, or explicit export of the remaining tables. Raw Excel exports the available original tables.
 
 When renaming a view, the designer lists the affected downstream views. Saving updates their source references, the enabled selection and per-card filters and preview settings together. Wait for the save confirmation before reloading. If local storage fails, the app reports the error and keeps the change in the current session so you can back up the workspace.
 

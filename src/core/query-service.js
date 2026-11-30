@@ -6,6 +6,7 @@ OTA.define('query-service', ["filter-engine", "joiner", "table-utils"], ({Filter
 const MAX_CACHE_ENTRIES = 2;
 const cache = new Map();
 const asyncCache = new Map();
+const executions = new WeakMap();
 const identities = new WeakMap();
 let nextIdentity = 1;
 
@@ -92,6 +93,22 @@ function pageBounds(totalRows, requested, pageSize) {
 
 const QueryService = {
     MAX_CELLS:TableUtils.MAX_CELLS,
+    joinExecution(rawTables, views) {
+        const signature = JSON.stringify(views);
+        const existing = executions.get(rawTables);
+        if(existing?.signature === signature) return existing.execution;
+        const execution = Joiner.createExecution(rawTables,views);
+        executions.set(rawTables,{signature,execution});
+        return execution;
+    },
+    unavailableViews(rawTables, views, names) {
+        const memo = new Map();
+        return names.flatMap(name => {
+            const cfg = views.find(view => view?.view === name);
+            const status = Joiner.describeView(rawTables,cfg,views,[],memo);
+            return status.error ? [{name,error:status.error,repairView:status.repairView}] : [];
+        });
+    },
     /**
      * 表池派生（纯函数，无 DOM）：entries = [{cardId, table, visible?}] 按工程卡片顺序。
      * 已知但隐藏的来源仅提供命名/结构基准，不贡献记录。
@@ -114,25 +131,28 @@ const QueryService = {
             const same = group.filter(e => e.visible && sameStructure(first, e.table));
             const others = group.filter(e => e.visible && !sameStructure(first, e.table));
             if(same.length > 1) {
-                pool.push({ displayName:name, kind:'concat', sourceCardId:null, sourceCardIds:same.map(e => e.cardId),
-                    columns:first.headers, rows:[].concat(...same.map(e => e.table.rows)) });
+                pool.push({ displayName:name, sourceName:name, kind:'concat', sourceCardId:null, sourceCardIds:same.map(e => e.cardId),
+                    columns:first.headers, rowCount:same.reduce((n,e)=>n+TableUtils.rowCount(e.table),0),
+                    rows:[].concat(...same.map(e => e.table.rows)) });
             } else if(same.length) {
                 pool.push({ displayName:name, sourceName:name, kind:'single', sourceCardId:same[0].cardId, sourceCardIds:[same[0].cardId],
-                    columns:same[0].table.headers, rows:same[0].table.rows });
+                    columns:same[0].table.headers, rowCount:TableUtils.rowCount(same[0].table), rows:same[0].table.rows });
             }
             for(const e of others) {
                 pool.push({ displayName:`${name} (${e.cardName})`, sourceName:name, kind:'side', sourceCardId:e.cardId, sourceCardIds:[e.cardId],
-                    columns:e.table.headers, rows:e.table.rows });
+                    columns:e.table.headers, rowCount:TableUtils.rowCount(e.table), rows:e.table.rows });
             }
         }
         return pool;
     },
     checkViewBudget({rawTables,globalViews,ui}, known={}) {
         let cells = countCells(selectedRawTables(rawTables,ui));
+        const execution = this.joinExecution(rawTables,globalViews);
         for(const name of ui.enabledViews || []) {
             const config = globalViews.find(v => v.view === name);
             if(!config) continue;
-            const rows = known.view === name ? known.rows : Joiner.stats(rawTables,config,globalViews)?.outRows;
+            const rows = known.view === name ? known.rows :
+                execution.rowCount(name) ?? Joiner.stats(rawTables,config,globalViews,[],{execution})?.outRows;
             if(rows == null) {
                 if(known.requireAvailable?.includes(name)) {
                     const reason = Joiner.describeView(rawTables,config,globalViews).error || '请检查来源表与关联条件';
@@ -151,26 +171,36 @@ const QueryService = {
     collectTables(rawTables, globalViews, ui, selectTables=true) {
         const tables=selectedRawTables(rawTables,ui,selectTables);
         let cells=countCells(tables);
+        const execution = this.joinExecution(rawTables,globalViews);
         if(cells>this.MAX_CELLS)throw new Error('查询结果超过 800 万单元格合计预算，请减少显示表');
         for(const name of ui.enabledViews || []) {
             const config=globalViews.find(view=>view && view.view===name);
             if(!config)continue;
-            const table=Joiner.run(rawTables,config,globalViews,[],{maxCells:this.MAX_CELLS-cells});
+            const table=execution.run(config,{maxCells:this.MAX_CELLS-cells});
             if(table){cells+=table.rows.length*table.headers.length;tables.push(table);}
         }
         return tables;
     },
     /** Derive complete workbook tables in either execution context; never paginate or mutate the input. */
-    getExportTables(input={}, mode='full') {
-        const {rawTables=[], globalViews=[], ui={}} = input;
+    getExportTables(input={}, mode='full', {table,omitViews=[]}={}) {
+        const {rawTables=[], globalViews=[]} = input;
+        let {ui={}} = input;
         if(mode === 'raw') return this.collectTables(rawTables, [], {}, false);
-        for (const name of ui.enabledViews || []) {
-            const cfg = globalViews.find(view => view && view.view === name);
-            if (!cfg) continue;
-            const status = Joiner.describeView(rawTables, cfg, globalViews);
-            if (status.invalidRelation) throw new Error(`无法导出“${name}”。${status.error}`);
+        if(table) {
+            const view = (ui.enabledViews || []).find(name => `JOIN:${name}` === table);
+            if(!view) throw new Error('所选 JOIN 结果已不可用，请重新选择');
+            ui = {...ui,displayTables:[],exportOnlyChecked:true,enabledViews:[view]};
+        } else if(omitViews.length) {
+            const excluded = new Set(omitViews);
+            ui = {...ui,enabledViews:(ui.enabledViews || []).filter(name=>!excluded.has(name))};
         }
-        if(mode === 'preview') return indexedQuery(input).tables.map(({table, index}) => ({
+        const unavailable = this.unavailableViews(rawTables,globalViews,ui.enabledViews || []);
+        if(unavailable.length) {
+            const error = new Error(unavailable.map(view => `无法导出“${view.name}”。${view.error}`).join('\n'));
+            error.unavailableViews = unavailable;
+            throw error;
+        }
+        if(mode === 'preview') return indexedQuery({...input,ui}).tables.map(({table, index}) => ({
             name:table.name || 'Sheet', headers:index.headers.slice(), rows:index.exportRows(),
         }));
         const tables = this.collectTables(rawTables, globalViews, ui, !!ui.exportOnlyChecked);

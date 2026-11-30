@@ -127,6 +127,16 @@ describe('Composite keys & edge cases', () => {
 });
 
 describe('Dependency cycle detection', () => {
+  it('keeps saved source identity across a collision and rejects an ambiguous legacy name', () => {
+    const upstream = {...cfg('left'),view:'Upstream',id:'up',select:'left.id,left.value'};
+    const raw = [...basic,{name:'Upstream',headers:['id','value'],rows:[['1','wrong']]}];
+    const downstream = {...cfg('left'),left:'Upstream',select:'left.value'};
+    assert.equal(Joiner.run(raw,downstream,[upstream]),null);
+    const bound = {...downstream,leftRef:{kind:'view',id:'up'}};
+    assert.deepEqual(Joiner.run(raw,bound,[upstream]).rows, basic[0].rows.map(row=>[row[1]]));
+    assert.equal(Joiner.run(raw,bound,[{...upstream,id:'new'}]),null);
+  });
+
   it('detects simple cycles', () => {
     const cycle = Joiner.hasDependencyCycle(
       { view: 'A', left: 'B', right: 'L' },

@@ -410,6 +410,8 @@
             <div class="join-setup">
                 <section class="join-section">
                     <h3>表与关联条件</h3>
+                    <p class="muted join-scope">按来源全量记录关联。预览筛选在关联之后应用。</p>
+                    <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
                     <div class="join-table-pair">
                         <div class="join-source-l"><label for="jeLeftTable">左表</label><select id="jeLeftTable"></select></div>
                         <div class="join-source-r"><label for="jeRightTable">右表</label><select id="jeRightTable"></select></div>
@@ -430,17 +432,27 @@
                         <h4>匹配字段 <small id="jeRelHint"></small></h4>
                         <button class="sm text-button" id="jeAutoRel">匹配同名字段</button>
                     </div>
-                    <div id="jeRelContainer"></div>
-                    <button class="sm" id="jeAddRel">添加条件</button>
                     <details class="join-key-suggestions" open>
                         <summary>推荐关联键</summary>
                         <div id="jeKeySuggestions"></div>
+                        <button type="button" class="sm" id="jeUndoKey" hidden>恢复上组条件</button>
                     </details>
+                    <div id="jeSameNames" hidden>
+                        <p class="muted">使用所选字段替换当前条件。所有选中字段都须匹配。</p>
+                        <div id="jeSameNameFields"></div>
+                        <button type="button" class="sm" id="jeUseSameNames">使用所选同名字段</button>
+                    </div>
+                    <input type="search" id="jeKeySearch" aria-label="搜索匹配字段" placeholder="搜索手动匹配字段">
+                    <div id="jeRelContainer"></div>
+                    <button class="sm" id="jeAddRel">添加条件</button>
+                    <div id="jeUpstreamRepair" hidden></div>
+                    <p id="jeReturningToDraft" class="muted" hidden>完成上游修改后返回原关联草稿。</p>
                 </section>
                 <section class="join-section">
                     <h3>选择输出字段</h3>
                     <p id="jeQuickHint" class="muted" hidden>选定匹配字段后先显示少量列。勾选下方字段可补充更多列。</p>
                     <div class="join-presets" role="group" aria-label="快速选列">
+                        <button type="button" class="sm" id="jeResetPreset" hidden>恢复快捷选列</button>
                         <button class="sm tonal" id="jePresetEnrich">左表全部＋右表补充</button>
                         <button class="sm" id="jePresetLeft">仅选左表</button>
                         <button class="sm" id="jePresetRight">仅选右表</button>
@@ -472,6 +484,18 @@
                 <section class="join-stats">
                     <div class="join-stats-head"><h3>匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
                     <div id="jePreview" role="status" aria-live="polite"></div>
+                    <button class="sm" type="button" id="jeRetry" hidden>重试匹配预览</button>
+                    <div id="jeDiagnosticControls" hidden>
+                        <label for="jeDiagnosticKind">查看异常键</label>
+                        <select id="jeDiagnosticKind">
+                            <option value="">选择类型</option>
+                            <option value="leftOnly">左表未匹配</option>
+                            <option value="rightOnly">右表未匹配</option>
+                            <option value="duplicate">重复匹配</option>
+                            <option value="blank">空键命中</option>
+                        </select>
+                        <div id="jeDiagnosticSample" class="join-sample" aria-live="polite"></div>
+                    </div>
                 </section>
                 <section class="join-output">
                     <div class="join-section-head"><h3>结果样例</h3><span id="jeSampleCount"></span></div>
@@ -498,8 +522,15 @@
         <footer class="join-foot">
             <div class="join-save-info" role="status">
                 <div id="jeRenameImpact"></div>
+                    <label id="jeImpactChoice" hidden><input type="checkbox" id="jeConfirmImpact"> 保存并停用受影响的下游视图</label>
                 <div id="jeSize"></div>
                 <div id="jeWarn"></div>
+                    <div id="jeBudgetNotice" hidden>
+                        <span id="jeBudgetMessage"></span>
+                        <button type="button" class="sm" id="jeReduceColumns">调整输出列</button>
+                        <button type="button" class="sm" id="jeSaveDisabled">保存为未启用</button>
+                        <details id="jeBudgetViews"><summary>调整启用视图</summary><div id="jeBudgetViewList"></div></details>
+                    </div>
             </div>
             <div class="join-save-actions">
                 <label class="join-toggle"><input type="checkbox" id="jeEnabled">在当前工程启用</label>
