@@ -19,6 +19,7 @@ const LEGACY_STORE_KEYS = ['ota_v20_workspace','v16_4_store'];
 const MAX_IMPORT_BYTES = 128 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 256 * 1024 * 1024;
 const COPY_FORMATS = Object.freeze(['default', 'csv', 'markdown', 'ascii', 'json', 'json-inline', 'json-expanded', 'lua-inline', 'lua-expanded']);
+const previewSorts = new WeakMap();
 
 function updateViewSettings(card, previous, next, rawNames) {
     const ui = card?.ui;
@@ -28,6 +29,11 @@ function updateViewSettings(card, previous, next, rawNames) {
     }
     const from = 'JOIN:' + previous, to = next ? 'JOIN:' + next : '';
     if(rawNames.includes(from)) return;
+    const sorts = previewSorts.get(card);
+    if(sorts?.has(from)) {
+        if(to) sorts.set(to,sorts.get(from));
+        sorts.delete(from);
+    }
     for(const field of ['targetTable','previewTable']) if(ui[field] === from) ui[field] = to;
     for(const field of ['rules','columnFilters','collapsedTables','previewModes','tablePages']) {
         const settings = ui[field];
@@ -299,7 +305,10 @@ const Store = {
     getActiveUI() {
         const card = this.curr();
         const project = this.getActiveProject();
-        return Object.assign(this.createDefaultUI(), card?.ui, { enabledViews:(project && project.enabledViews) || [] });
+        return Object.assign(this.createDefaultUI(), card?.ui, {
+            enabledViews:project?.enabledViews || [],
+            tableSorts:Object.fromEntries(previewSorts.get(card) || []),
+        });
     },
     init() {
         this.clearCardRemoval();
@@ -709,6 +718,7 @@ const Store = {
         if(doc.lastParse === undefined || !doc.lastParse || doc.lastParse.sourceRevision !== doc.sourceRevision) doc.lastParse = null;
         const defaults = this.createDefaultUI();
         doc.ui = Object.assign(defaults, doc.ui || {});
+        if(Object.hasOwn(doc.ui,'tableSorts')) delete doc.ui.tableSorts;
         if(!doc.ui.rules) doc.ui.rules = {};
         if(!doc.ui.columnFilters) doc.ui.columnFilters = {};
         if(!doc.ui.collapsedTables) doc.ui.collapsedTables = {};
@@ -1257,6 +1267,7 @@ const Store = {
                 doc.sourceRevision = (doc.sourceRevision || 0) + 1;
                 doc.lastParse = null;
                 doc.ui.cellEdits = {};
+                previewSorts.delete(doc);
                 if(format !== null) doc.ui.importFormat = format || 'auto';
                 if(headerMode !== null) doc.ui.importHeaderMode = headerMode || 'auto';
                 // Default true when text is unchanged; allow explicit false to force clear.
@@ -1304,7 +1315,8 @@ const Store = {
                 if(!doc) return false;
                 this.normalizeDoc(doc, this.state.docs.indexOf(doc));
                 const key = payload && payload.key;
-                if(!key || key === 'cellEdits') return false;
+                if(!key || key === 'cellEdits' || key === 'tableSorts') return false;
+                if((key === 'importFormat' || key === 'importHeaderMode') && doc.ui[key] !== payload.value) previewSorts.delete(doc);
                 doc.ui[key] = payload.value;
                 this.scheduleSave();
                 this._notify('ui:changed', { docId:doc.id, key, value:doc.ui[key] });
@@ -1426,6 +1438,31 @@ const Store = {
                 this._notify('state:changed', {});
                 return true;
             }
+            case 'preview:tableSort': {
+                const doc = this.getDocument();
+                const {table, field, direction} = payload || {};
+                if(!doc || typeof table !== 'string' || !table || typeof field !== 'string') return false;
+                if(field && direction !== 'asc' && direction !== 'desc') return false;
+                const sorts = previewSorts.get(doc) || new Map();
+                const current = sorts.get(table);
+                if(field ? current?.field === field && current.direction === direction : !current) return false;
+                if(field) sorts.set(table,Object.freeze({field,direction}));
+                else sorts.delete(table);
+                previewSorts.set(doc,sorts);
+                if(Object.hasOwn(doc.ui.tablePages,table) && doc.ui.tablePages[table] !== 1) {
+                    doc.ui.tablePages[table] = 1;
+                    this.scheduleSave();
+                }
+                this._notify('preview:changed', {});
+                this._notify('state:changed', {changed:['query']});
+                return true;
+            }
+            case 'preview:clearSorts': {
+                if(!previewSorts.delete(this.curr())) return false;
+                this._notify('preview:changed', {});
+                this._notify('state:changed', {changed:['query']});
+                return true;
+            }
 
             // ── UI settings ──
             case 'ui:sidebarTab': {
@@ -1449,6 +1486,7 @@ const Store = {
                     : 'auto';
                 if(doc.ui.importFormat !== format) {
                     doc.ui.importFormat = format;
+                    previewSorts.delete(doc);
                     this.scheduleSave();
                     this._notify('ui:changed', { docId:doc.id, key:'importFormat', value:doc.ui.importFormat });
                     this._notify('state:changed', { changed:['ui'] });
@@ -1466,6 +1504,7 @@ const Store = {
                     : 'auto';
                 if(doc.ui.importHeaderMode !== mode) {
                     doc.ui.importHeaderMode = mode;
+                    previewSorts.delete(doc);
                     this.scheduleSave();
                     this._notify('ui:changed', { docId:doc.id, key:'importHeaderMode', value:doc.ui.importHeaderMode });
                     this._notify('state:changed', { changed:['ui'] });
@@ -1514,8 +1553,10 @@ const Store = {
             case 'document:replaceUI': {
                 const doc = this.getDocument(payload && payload.docId);
                 if(!doc || !payload || !payload.ui || typeof payload.ui !== 'object') return false;
+                const {importFormat, importHeaderMode} = doc.ui;
                 doc.ui = Object.assign(this.createDefaultUI(), payload.ui);
                 this.normalizeDoc(doc, this.state.docs.indexOf(doc));
+                if(importFormat !== doc.ui.importFormat || importHeaderMode !== doc.ui.importHeaderMode) previewSorts.delete(doc);
                 this.save();
                 this._notify('ui:changed', { docId:doc.id, replaced:true });
                 this._notify('state:changed', { changed:['ui'] });

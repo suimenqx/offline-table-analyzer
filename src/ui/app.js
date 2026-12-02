@@ -561,14 +561,13 @@ const App = {
 
     applyParseCandidate(candidate) {
         if(!candidate || !Store.getDocument()) return false;
-        if(candidate.kind==='header-mode') {
-            this.invalidateCellEdits();
+        if(candidate.kind==='header-mode' || candidate.kind==='region-set') {
+            dispatch('preview:clearSorts');
             this.rememberRegionSelection(candidate.regionSelection);
-            this.rememberHeaderMode(candidate.headerMode);
-            return this.run();
-        }
-        if(candidate.kind==='region-set') {
-            this.rememberRegionSelection(candidate.regionSelection);
+            if(candidate.kind==='header-mode') {
+                this.invalidateCellEdits();
+                this.rememberHeaderMode(candidate.headerMode);
+            }
             return this.run();
         }
         return this.setImportFormat(candidate.id);
@@ -1383,7 +1382,7 @@ validflag Time      Level   Message                 Code
         if(TableRegistry.isBackground() && !processedOverride) {
             const doc=Store.getDocument();const revision=Store.revision;
             TableRegistry.setPreview(null);this.updateWorkspaceSummary();
-            const job=this.showJob('正在后台更新筛选与 JOIN…');
+            const job=this.showJob('正在后台更新预览…');
             if($('previewArea'))$('previewArea').setAttribute('aria-busy','true');
             let input;
             try {input=TableRegistry.getBackgroundInput();} catch(error) {this.finishJob(job);Toast.show(error.message,true);return;}
@@ -1403,9 +1402,16 @@ validflag Time      Level   Message                 Code
         if($('previewArea'))$('previewArea').setAttribute('aria-busy','false');
         if(CellEditController.activeEditor) CellEditController.finish(true);
         const div = $('previewArea');
-        const focusedHeader = document.activeElement?.closest?.('[data-filter-column]');
+        const focused = document.activeElement;
+        const focusedHeader = focused?.closest?.('[data-filter-column]');
+        const sortControl = focused?.dataset?.previewSort;
+        const sortTable = sortControl && focused.closest('.table-sort')?.dataset.tableName;
         this.renderPreviewContent(div, processedOverride);
         FilterController.syncPreview(div, focusedHeader);
+        if(sortControl && document.activeElement === document.body) {
+            const controls = Array.from(div.querySelectorAll('.table-sort')).find(el => el.dataset.tableName === sortTable);
+            controls?.querySelector(`[data-preview-sort="${sortControl}"]`)?.focus({preventScroll:true});
+        }
     },
 
     renderPreviewContent(div, processedOverride) {
@@ -1416,7 +1422,8 @@ validflag Time      Level   Message                 Code
         this.rendered = []; Select.clear();
         TableRegistry.setPreview([]);this.updateWorkspaceSummary();
         this.syncPreviewTablePicker([], false);
-        if(!Store.getDocument()) {
+        const doc = Store.getDocument();
+        if(!doc) {
             const hasProject = !!Store.getActiveProject();
             div.innerHTML = `<div class="empty">
                 <div style="font-weight:700; color:var(--text-strong);">${hasProject ? '当前工程没有卡片' : '工作区为空'}</div>
@@ -1441,7 +1448,8 @@ validflag Time      Level   Message                 Code
             return; 
         }
         
-        const ui = Store.curr().ui;
+        const ui = Store.getActiveUI();
+        const sourceRevision = doc.sourceRevision;
         const processedTables = processedOverride || this.getPreviewProcessedTables();
         TableRegistry.setPreview(processedTables);
         this.updateWorkspaceSummary();
@@ -1544,6 +1552,12 @@ validflag Time      Level   Message                 Code
                     button.onclick = event => {event.stopPropagation();perform();};
                     tableActions.appendChild(button);
                 }
+            }
+            if(!isCollapsed && t.headers.length) {
+                tableActions.appendChild(TableBuilder.buildSortControls(t,ui.tableSorts[t.name],(field,direction) => {
+                    if(Store.getDocument() !== doc || doc.sourceRevision !== sourceRevision) return;
+                    dispatch('preview:tableSort',{table:t.name,field,direction});
+                }));
             }
             this.appendPreviewModeToggle(tableActions, t.name, mode);
             tableActions.appendChild(collapseBtn);

@@ -122,6 +122,37 @@ describe('QueryService — shared result contract', () => {
     assert.equal(exported.rows.length,20);
     assert.deepEqual(exported.rows.at(-1),['hit','39']);
   });
+
+  it('sorts filtered source positions before paging and preview export, preserving source order and edit coordinates', () => {
+    const rawTables = [{name:'T', headers:['label','value','state'], rows:[
+      ['ten','10','keep'], ['empty','  ','keep'], ['excluded','-99','drop'], ['two','2','keep'],
+      ['tie','2.00','keep'], ['negative','-1.5','keep'], ['low ID','9007199254740992','keep'], ['high ID','9007199254740993','keep'],
+    ]}];
+    const base = {pageSize:2, globalFilter:'state=keep', rules:{T:{focus:['label'],hl:'label=two'}}};
+    const asc = {rawTables,ui:{...base,tableSorts:{T:{field:'value',direction:'asc'}}}};
+    const desc = {rawTables,ui:{...base,tableSorts:{T:{field:'value',direction:'desc'}}}};
+    const second = QueryService.getPagePreview({...asc,ui:{...asc.ui,tablePages:{T:2}}}).tables[0].res;
+    assert.deepEqual(second.rows.map(row => [row.d[0],row._sourceRow,row._sourceCols[0],row._resultIndex]),
+      [['tie',4,0,2],['ten',0,0,3]]);
+    assert.equal(QueryService.getPagePreview(asc).tables[0].res.rows[1]._hl,true);
+    assert.deepEqual(QueryService.getExportTables(asc,'preview')[0].rows.flat(),
+      ['negative','two','tie','ten','low ID','high ID','empty']);
+    assert.deepEqual(QueryService.getExportTables(desc,'preview')[0].rows.flat(),
+      ['high ID','low ID','ten','two','tie','negative','empty']);
+    const original = ['ten','empty','excluded','two','tie','negative','low ID','high ID'];
+    for(const mode of ['raw','full']) {
+      assert.deepEqual(QueryService.getExportTables(asc,mode)[0].rows.map(row=>row[0]),original);
+    }
+    assert.deepEqual(rawTables[0].rows.map(row=>row[0]),original);
+    assert.deepEqual(QueryService.getPagePreview({rawTables,ui:base}).tables[0].res.rows.map(row=>row.d[0]), ['ten','empty']);
+  });
+
+  it('uses natural text ordering for mixed fields and ignores missing sort fields', () => {
+    const rawTables = [{name:'T', headers:['name'], rows:[['item10'],['10'],['item2'],['2'],['']]}];
+    const preview = field => QueryService.getExportTables({rawTables,ui:{tableSorts:{T:{field,direction:'asc'}}}},'preview')[0].rows.flat();
+    assert.deepEqual(preview('name'),['2','10','item2','item10','']);
+    assert.deepEqual(preview('missing'),['item10','10','item2','2','']);
+  });
   it('reuses the full query across pagination and invalidates corrections', () => {
     const rawTables=[{name:'T',headers:['id'],rows:[['001']]}];
     const first=QueryService.getPreview({rawTables,ui:{tablePages:{T:1}},stateRevision:1,queryRevision:1});
@@ -167,6 +198,20 @@ describe('QueryService — shared result contract', () => {
     assert.deepEqual(joined.res.rows[0].d, ['A','9']);
   });
 
+  it('sorts a JOIN result by its output field without changing its original order', () => {
+    const rawTables = [
+      {name:'Users',headers:['id','name'],rows:[['1','A'],['2','B']]},
+      {name:'Scores',headers:['id','score'],rows:[['1','10'],['2','2']]},
+    ];
+    const globalViews = [{view:'UserScores',left:'Users',right:'Scores',type:'inner',on:'id=id',select:'left.name,right.score as points'}];
+    const table = 'JOIN:UserScores';
+    const input = {rawTables,globalViews,ui:{pageSize:1,enabledViews:['UserScores'],tableSorts:{[table]:{field:'points',direction:'asc'}}}};
+    const joined = QueryService.getPagePreview(input).tables.find(item => item.table.name === table);
+    assert.deepEqual(joined.res.rows.map(row => [row.d,row._readOnly]),[[['B','2'],true]]);
+    assert.deepEqual(QueryService.getExportTables(input,'preview',{table})[0].rows,[['B','2'],['A','10']]);
+    assert.deepEqual(QueryService.getExportTables(input,'full',{table})[0].rows,[['A','10'],['B','2']]);
+  });
+
   it('invalidates pooled previews on card names, source revisions and per-card corrections', async () => {
     const base={rawTables:[],ui:{},visible:[{id:'a',name:'Old'}],cards:[{id:'a',sourceRevision:1,config:{format:'csv',headerMode:'auto'}}],cardUis:{a:{cellEdits:{}}}};
     let serial=0;
@@ -184,5 +229,14 @@ describe('QueryService — shared result contract', () => {
     await QueryService.getPreviewAsync(input,executor);
     await QueryService.getPreviewAsync({...input,ui:{...input.ui,tablePages:{T:2}}},executor);
     assert.deepEqual(pages,[1,2]);assert.ok(QueryService.getCacheSize()<=2);
+  });
+
+  it('invalidates the cached Worker request when ordering changes on the same page', async () => {
+    const input={rawTables:[],ui:{pageSize:50,tablePages:{T:1}}};
+    const executor={async query(snapshot){return snapshot.ui.tableSorts?.T?.direction;}};
+    const sorted = direction => ({...input,ui:{...input.ui,tableSorts:{T:{field:'id',direction}}}});
+    assert.equal(await QueryService.getPreviewAsync(input,executor),undefined);
+    assert.equal(await QueryService.getPreviewAsync(sorted('asc'),executor),'asc');
+    assert.equal(await QueryService.getPreviewAsync(sorted('desc'),executor),'desc');
   });
 });

@@ -9,6 +9,7 @@ v23 releases the validated large-data workflow with background text parsing and 
 ## 23.x — extraction reliability and browser coverage (current, 23.2.0)
 
 - Chromium E2E automation for paste → parse → filter → JOIN → copy → XLSX download and readback is implemented and configured in CI.
+- Preview tables and JOIN results support single-field sorting across all filtered pages. Preview Excel follows the displayed order.
 - Cross-browser clipboard and download matrix, including Safari.
 - Improved focus trapping and screen-reader announcements for complex dialogs.
 - Deterministic malformed HTML/CSV boundary and parser mutation tests.
@@ -23,7 +24,7 @@ Virtual scrolling, Arrow/SQL, external-memory query execution and streaming XLSX
 
 - XLSX import as an optional offline module.
 - Data-cleaning transforms: type conversion, null normalization, deduplication, replace, split, and merge.
-- Sorting, column profiles, unique-value distributions, and grouped aggregates.
+- Column profiles, unique-value distributions, and grouped aggregates.
 - Diff mode between two tables or workspace snapshots.
 - Pivot tables and lightweight charts.
 - Right-to-left/localized UI and an internationalization layer.

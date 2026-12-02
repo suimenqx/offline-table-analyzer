@@ -16,11 +16,11 @@ The generated file is intentionally kept as the only end-user artifact, while so
 | `runtime` | DOM query helpers (`$`, `createEl`), `Tooltip`, `Toast` |
 | `TableUtils` | Text/cell normalization, row width handling, unique names and headers, shared export column projection |
 | `SourceSnapshot` | Ephemeral clipboard/file source metadata, bounded diagnostic previews, and card/text matching |
-| `FilterEngine` | Pure filtering, highlighting, and column-projection logic (token parsing, regex matching, operator rules). Zero DOM/storage dependencies. |
+| `FilterEngine` | Pure filtering, highlighting, row ordering, and column projection. Zero DOM/storage dependencies. |
 | `BackgroundService` | Sole owner of local Blob Worker lifecycle, version handshake, cancellation and acknowledged transport |
 | `WorkerRuntime` | Background normalized dataset session, query/JOIN/statistics/XLSX and storage jobs |
 | `ExtractionSession` | Current-source extraction snapshot, Window/Worker routing, shared pending/completed work, result publication, cancellation and receipt validation; browser presentation is supplied by App. |
-| `QueryService` | Pure derived-result pipeline for JOIN resolution, filtering, focus projection, pagination metadata, bounded result caching, and raw/full/preview Excel table derivation. |
+| `QueryService` | Pure derived-result pipeline for JOIN resolution, filtering, sorting, focus projection, pagination metadata, bounded result caching, and raw/full/preview Excel table derivation. |
 | `dispatch` (`src/core/dispatch.js`) | Thin command bus: `dispatch(action, payload)` delegates to `Store.transition`. |
 
 ### State (`src/state/`)
@@ -232,6 +232,8 @@ Change notifications are queued and delivered together on the next event-loop ti
 identity in its bounded cache key, so a result from another source or query cannot be
 reused accidentally.
 
+Preview sorting is session state owned by Store and scoped to the active card, source revision, and parser settings. The preview controls dispatch field and direction changes. Store returns the table to page one and exposes its sort settings through `getActiveUI()` for Window and Worker queries. Sort settings are excluded from workspace and configuration serialization.
+
 ## 4. Data flow
 
 ```text
@@ -246,7 +248,7 @@ paste / drop / file / full-source modal
   → source ranges + diagnostics + normalized tables or structured error result
   → App owns user-facing parse-error feedback
   → persisted correction overlay + edit undo/redo
-  → QueryService: JOIN resolution + FilterEngine filtering/highlighting/focus + bounded cache
+  → QueryService: JOIN resolution + FilterEngine filtering/highlighting, sorting and focus projection + bounded cache
   → paginated DOM preview (large datasets materialize one selected table)
   → selected visual rectangle
   → ClipboardFormatter text/HTML payload or preview XLSX / full XLSX / workspace JSON / config JSON
@@ -268,7 +270,7 @@ Decision: `QueryService.getExportTables(input, mode)` owns the pure raw/full/pre
 | --- | --- | --- |
 | `raw` | All visible source tables, without JOIN views | All rows and columns; ignore table selection and analysis rules. |
 | `full` | All sources or checked raw tables according to `exportOnlyChecked`, plus enabled views | All rows; project ordered focus columns only when `exportCols` is `shown`. |
-| `preview` | Checked raw tables plus enabled views | Complete filtered/projected results, independent of current page, collapse state and full-export column preference. |
+| `preview` | Checked raw tables plus enabled views | Complete filtered results in preview order with focus columns, independent of current page, collapse state and full-export column preference. |
 
 Rationale: Window previously derived full-export tables and JOINs independently, while Worker used QueryService's selected-table and aggregate JOIN budget. Sharing that implementation gives both execution contexts the same pre-projection aggregate guard and prevents allocating a JOIN that exceeds the remaining query/export budget. Existing TableUtils projection semantics remain: preserve requested order, skip missing columns and fall back to all columns if none match. The final serializer continues enforcing the existing XLSX budgets.
 
@@ -326,7 +328,7 @@ Temporary mode serializes an empty `raw` value for every document while retainin
 
 The accepted [large-data ADR](large-data.md) extends the single-file model with embedded Blob Workers and asynchronous raw storage. Text above 512 Ki characters is displayed as at most 100 lines/10,000 characters; cursor-based paste remains intact until the resulting source crosses that threshold, while paste in read-only preview replaces the whole source. Large-source editing uses a transactional native-textarea modal, without a runtime dependency. Table-data/text parsing, filtering, JOIN statistics/execution and XLSX run in the Worker; DOMParser HTML remains on Window. Complete normalized tables and full-query results stay in Worker. Window receives descriptors with empty rows, rowCount and bounded column samples, then current-page source-indexed records. QueryService caches full results on Worker and pages on Window; page settings affect page fetching but do not invalidate the full query. TableRegistry owns current-page cell access for projected editing; undo/redo updates Store overlays even when the edited page has been released. Raw/full/preview Excel uses full Worker tables/results. The original source and normalized string-cell contract remain unchanged.
 
-QueryService keeps at most two indexed queries in each execution context. Each index references the table revision published by TableRegistry or WorkerRuntime. TableUtils applies corrections by copying the row-reference array and the affected rows, so filters on the same revision share the cell data. FilterEngine compiles each rule once per table and records matching positions and highlight flags. Paging projects just the requested records and shares one read-only source-column map across the page. Preview Excel projects every match from the same revision. Combined query/export tables are budgeted before additional JOIN output allocation as specified in [requirements](../planning/requirements.md).
+QueryService keeps at most two indexed queries in each execution context and includes sorting in the query cache key. Each index references the table revision published by TableRegistry or WorkerRuntime. TableUtils applies corrections by copying the row-reference array and the affected rows, so filters on the same revision share the cell data. FilterEngine compiles each rule once per table and records matching positions and highlight flags. Sorting reorders the matching positions while preserving the source indices used for corrections. Paging projects just the requested records and shares one read-only source-column map across the page. Preview Excel projects every match in the same order. Raw and full Excel derive tables in source or JOIN order. Combined query/export tables are budgeted before additional JOIN output allocation as specified in [requirements](../planning/requirements.md).
 
 Each single-source Worker preview identifies its owning card, source revision, parser settings and original table name. The descriptor marks concatenated tables read-only. Edit, undo and redo address the same source through Store. The Worker retains the parse outcome alongside each resident dataset and validates the participating list before Excel generation. The download also validates the project source list against the current workspace. A DOM-parsed card in a multi-card project supplies its normalized result to the Worker on demand. See the [multi-card decision](multi-card-workspace.md).
 

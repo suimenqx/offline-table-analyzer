@@ -391,9 +391,17 @@ Large text datasets keep their complete parsed tables in a local Worker. The pag
 
 Choose **50, 100, 250, or 500** rows per page from the sub-bar selector. Pagination shows current page / total pages with **Previous** and **Next** buttons.
 
-**Important:** Filtering, highlighting, and export always operate on **ALL matching rows** across all pages, not just the visible page. The page control affects only what is rendered on screen.
+Filtering, highlighting, sorting, and preview export use the complete result across all pages. The page control affects only what is rendered on screen.
 
-### 9.3 Large datasets and many tables
+### 9.3 Sort a preview table
+
+In a table's toolbar, choose a field in **排序字段** (Sort field). The new field starts in ascending order. Use **排序方向** (Sort direction) to switch between **升序** (Ascending) and **降序** (Descending). Select **原始顺序** (Original order) to clear the sort. Each change returns that table to page one. The controls work in both view modes and on JOIN results.
+
+When all nonblank values in the field's filtered result are decimal numbers, sorting compares their numeric values. Otherwise it uses natural text order, for example `item2` before `item10` in ascending order. Blank values go last in both directions, and equal values keep their original relative order.
+
+Sorting applies during the current session for the card's current source and parser settings. Copying follows the order shown in the preview. **导出预览** (Export preview) uses that order across all matching pages.
+
+### 9.4 Large datasets and many tables
 
 When an input contains many tables or a large number of cells, the preview automatically switches to **single-table mode**. The sub-bar shows a table selector with each table's row and column counts; only the selected table is materialized in the page, while filtering and preview export still cover all matching rows across the visible cards of the current project. Each table uses its own horizontal/vertical scroll area, and long cells are shown on one line with the full value available on hover.
 
@@ -527,9 +535,9 @@ All Excel actions reuse a matching completed parse (and its corrections), wait f
 
 | Export | Button location | Contents |
 | --- | --- | --- |
-| **Raw Excel** | Top toolbar → "工作区" → "原始 Excel" | All visible source tables (no filters, no JOIN views). One sheet per table. |
-| **Full Excel** | Top toolbar → "全量 Excel" | Selected raw tables **plus** enabled JOIN views. Respects "Export displayed columns" if enabled. No row filtering applied. |
-| **Export preview** | Top toolbar → "导出预览" | Filtered and highlighted results for **ALL matching rows** across all pages in the current project. Uses the active focus columns. |
+| **Raw Excel** | Top toolbar → "工作区" → "原始 Excel" | All visible source tables in source order. One sheet per table. |
+| **Full Excel** | Top toolbar → "全量 Excel" | All rows of selected raw tables and enabled JOIN views, in source or JOIN order. Respects "Export displayed columns" if enabled. |
+| **Export preview** | Top toolbar → "导出预览" | All matching rows across all pages in the current project, in preview order and with the active focus columns. |
 | **Back up workspace** | Top toolbar → "工作区" → "备份工作区" | Complete workspace as versioned JSON: all tabs, raw sources, rules, cell corrections, JOIN views, and preferences. |
 | **Restore backup** | Top toolbar → "工作区" → "恢复备份" | Import a workspace JSON. Choose to **replace** the current workspace or **append** backup tabs as new tabs. |
 | **Export configuration** | Top toolbar → "工作区" → "导出配置" | Rules, JOIN views, and per-card UI settings only. **No raw source data.** |

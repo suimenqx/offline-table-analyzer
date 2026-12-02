@@ -49,6 +49,34 @@ beforeEach(() => {
   resetStore();
 });
 
+it('keeps preview sorts per card in memory and resets pagination only for the changed table', () => {
+  const command = {table:'T',field:'value',direction:'asc'};
+  Store.transition('preview:tablePage',{table:'T',page:3});
+  Store.transition('preview:tablePage',{table:'U',page:5});
+  assert.equal(Store.transition('preview:tableSort',command),true);
+  assert.deepEqual(Store.getActiveUI().tableSorts.T,{field:'value',direction:'asc'});
+  assert.deepEqual(Store.getActiveUI().tablePages,{T:1,U:5});
+  assert.equal(Store.serializeState().docs.find(doc=>doc.id==='b').ui.tableSorts,undefined);
+
+  Store.transition('project:activate',{id:'p1'});
+  assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
+  Store.transition('project:activate',{id:'p2'});
+  assert.equal(Store.getActiveUI().tableSorts.T.direction,'asc');
+  Store.transition('preview:tableSort',{...command,field:''});
+  assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
+
+  Store.transition('preview:tableSort',command);
+  Store.transition('source:replace',{text:'new source'});
+  assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
+  Store.transition('preview:tableSort',command);
+  Store.transition('source:replace',{text:'new source',headerMode:'first-row'});
+  assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
+
+  Store.transition('document:replaceUI',{ui:{tableSorts:{T:command}}});
+  assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
+  assert.equal(Store.serializeState().docs.find(doc=>doc.id==='b').ui.tableSorts,undefined);
+});
+
 it('restores pinned JOIN references across schema 22 imports and project copies', () => {
   const reference = {kind:'table',table:'T',cardIds:['source']};
   const base = {view:'Base',id:'base-id',left:'T',right:'T',leftRef:reference,rightRef:reference,on:'id=id',select:'left.id'};
@@ -77,6 +105,7 @@ describe('Store — 工程/卡片 renaming', () => {
     Store.transition('rule:set',{table:'JOIN:Base',field:'filter',value:'id=42'});
     const second = Store.transition('card:create',{});
     Store.transition('ui:set',{key:'columnFilters',value:{'JOIN:Base':{id:'42'}}});
+    Store.transition('preview:tableSort',{table:'JOIN:Base',field:'id',direction:'desc'});
     const rev = Store.viewRevision;
     assert.deepEqual(Store.getDependentViews(['Base']), ['Middle','End']);
     assert.deepEqual(Store.getDependentViews(['Base'], ['Base']), []);
@@ -91,12 +120,14 @@ describe('Store — 工程/卡片 renaming', () => {
     assert.equal(Store.getCard('b').ui.previewTable, 'JOIN:Renamed');
     assert.equal(Store.getCard('b').ui.rules['JOIN:Renamed'].filter, 'id=42');
     assert.deepEqual(Store.getCard(second.id).ui.columnFilters, {'JOIN:Renamed':{id:'42'}});
+    assert.deepEqual(Store.getActiveUI().tableSorts, {'JOIN:Renamed':{field:'id',direction:'desc'}});
     assert.equal(Store.transition('view:upsert',{index:0,view:{...base,view:'End'}}), false);
     assert.deepEqual(Store.getDependentViews(['Renamed','Middle']), ['End']);
     assert.equal(Store.transition('view:removeMany',{indexes:[0,0,-1]}), 1);
     assert.deepEqual(Store.getEnabledViews(), []);
     assert.ok(Store.getView('Middle') && Store.getView('End'));
     assert.deepEqual(Store.getCard(second.id).ui.columnFilters, {});
+    assert.deepEqual(Store.getActiveUI().tableSorts, {});
   });
   it('工程重命名：trims whitespace and newlines', () => {
     assert.equal(Store.renameProject('p1', '  Orders\n  Review\t '), true);

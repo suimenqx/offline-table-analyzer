@@ -3,6 +3,43 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
    preview tables. Extracted from app.js to keep the App orchestrator lean. */
 
 const TableBuilder = {
+    buildSortControls(table, sort, onSortChange) {
+        const controls = createEl('span', 'table-sort');
+        controls.dataset.tableName = table.name;
+        controls.setAttribute('role','group');
+        controls.setAttribute('aria-label',`${table.name} 排序`);
+        controls.ondblclick = event => event.stopPropagation();
+        const addSelect = (name, label, options) => {
+            const select = createEl('select');
+            select.dataset.previewSort = name;
+            select.setAttribute('aria-label', label);
+            for(const [value,text] of options) {
+                const option = createEl('option');
+                option.value = value;
+                option.textContent = text;
+                select.appendChild(option);
+            }
+            return select;
+        };
+        const field = addSelect('field','排序字段',[['','原始顺序'],...table.headers.map(header => [header,header])]);
+        const direction = addSelect('direction','排序方向',[['asc','升序'],['desc','降序']]);
+        field.value = table.headers.includes(sort?.field) ? sort.field : '';
+        direction.value = field.value ? sort.direction : 'asc';
+        direction.disabled = !field.value;
+        field.onchange = () => {
+            direction.value = 'asc';
+            direction.disabled = !field.value;
+            onSortChange(field.value,direction.value);
+        };
+        direction.onchange = () => onSortChange(field.value,direction.value);
+        const label = createEl('label');
+        label.textContent = '排序';
+        label.appendChild(field);
+        controls.appendChild(label);
+        controls.appendChild(direction);
+        return controls;
+    },
+
     buildJoinSample({headers,rows,label='JOIN 结果样例'}) {
         const table = createEl('table');
         table.setAttribute('aria-label',label);

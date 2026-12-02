@@ -198,7 +198,7 @@ const TableRegistry = {
             const card=Store.getCard(v.id);
             if(card) cardUis[v.id]=Object.assign({}, card.ui, { enabledViews:project.enabledViews || [] });
         }
-        const ui=Object.assign({}, doc.ui, { enabledViews:project.enabledViews || [] });
+        const ui=Store.getActiveUI();
         return { rawTables:this._raw, ui, globalViews:project.views || [], sources, visible, cardUis, cards,
             text:doc.raw, options:this._parseOptions, datasetKey:this._datasetKey, docId:doc.id, sourceRevision:doc.sourceRevision };
     },

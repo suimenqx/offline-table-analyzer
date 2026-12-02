@@ -19,10 +19,7 @@ function objectIdentity(value) {
 function stableValue(value) {
     if(value === null || typeof value !== 'object') return value;
     if(Array.isArray(value)) return value.map(stableValue);
-    return Object.keys(value).sort().reduce((out, key) => {
-        out[key] = stableValue(value[key]);
-        return out;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])]));
 }
 
 function querySignature(ui, meta) {
@@ -31,6 +28,7 @@ function querySignature(ui, meta) {
         enabledViews:ui.enabledViews || null,
         rules:ui.rules || {},
         columnFilters:ui.columnFilters || {},
+        tableSorts:ui.tableSorts || {},
         globalFilter:ui.globalFilter || '',
         enableHighlight:ui.enableHighlight !== false,
         onlyHighlighted:ui.onlyHighlighted || false,

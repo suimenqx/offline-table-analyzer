@@ -166,9 +166,11 @@ describe('Visible parse status and confirmation feedback', () => {
     const actions = byClass(notice, 'parse-feedback-actions');
     const chooseHeader = actions.children.find(button => button.textContent === '首行作为表头');
     assert.ok(chooseHeader);
+    Store.transition('preview:tableSort',{table:TableRegistry.getRaw()[0].name,field:'Column1',direction:'asc'});
     chooseHeader.onclick();
     assert.deepEqual(TableRegistry.getRaw()[0].headers, ['alpha', 'beta']);
     assert.equal(Store.getActiveUI().importHeaderMode, 'auto', 'the source-bound confirmation leaves the saved auto setting intact');
+    assert.deepEqual(Store.getActiveUI().tableSorts, {});
   });
 
   it('renders irregular-width rows without a confirmation gate and shows the preservation warning', () => {
