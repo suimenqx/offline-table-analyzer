@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import readExcelFile from 'read-excel-file/node';
 
 const activeCard = page => page.locator('#cardList .data-card.active');
 const headerText = 'alpha,beta\none,two\nthree,four';
@@ -119,7 +120,7 @@ test('旧版命名 CLI 选段保留两张原表与完整记录', async ({page}) 
   await expect(input).toHaveValue(text);
 });
 
-test('同一卡片粘贴两段 CLI 命令输出后分别显示两张表', async ({page, context}) => {
+test('同一卡片粘贴两段 CLI 命令输出后预览并导出两张原表', async ({page, context}, testInfo) => {
   const text = cliTranscript();
   const input = page.locator('#rawInput');
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:new URL(page.url()).origin});
@@ -138,6 +139,17 @@ test('同一卡片粘贴两段 CLI 命令输出后分别显示两张表', async 
   await expect(tables.nth(1).locator('thead .th-label')).toHaveText(['validflag','OrderID','ItemID','Qty']);
   await expect(tables.nth(1).locator('tbody').getByRole('cell')).toHaveText(['1','101','001','2']);
   await expect(input).toHaveValue(text);
+
+  const downloading = page.waitForEvent('download');
+  await page.locator('#exportFullBtn').click();
+  const download = await downloading;
+  const workbook = testInfo.outputPath('cli-multiple-tables.xlsx');
+  await download.saveAs(workbook);
+  const sheets = await readExcelFile(workbook);
+  expect(sheets.map(({sheet,data}) => ({sheet,data}))).toEqual([
+    {sheet:'Inventory',data:[['validflag','ID','Name'],[1,'001','Alice']]},
+    {sheet:'Orders',data:[['validflag','OrderID','ItemID','Qty'],[1,101,'001',2]]}
+  ]);
 });
 
 test('后台解析同一份 CLI 文本时可切换到第一万行之后的第二张表', async ({page}) => {
@@ -148,6 +160,7 @@ test('后台解析同一份 CLI 文本时可切换到第一万行之后的第二
   await expect(activeCard(page).locator('.data-card-summary')).toContainText('CLI table-data · 2 表');
   const picker = page.locator('#previewTableSelect');
   await expect(picker.locator('option')).toHaveCount(2);
+  await expect(picker).toHaveValue('Inventory');
   await picker.selectOption('Orders');
   const orders = page.getByRole('table', {name:'Orders 列表头预览'});
   await expect(orders.locator('thead .th-label')).toHaveText(['validflag','OrderID','ItemID','Qty']);

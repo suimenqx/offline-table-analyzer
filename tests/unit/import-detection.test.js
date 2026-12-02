@@ -180,6 +180,31 @@ describe('bounded automatic detection',()=>{
     }
   });
 
+  it('keeps a marker-like record immediately before the next named CLI block',()=>{
+    const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
+    const input=[
+      'table-data Orders',
+      'validflag ID State',
+      '1 001 Ready',
+      '? table-data Example',
+      '[RUN] [node,1] show table-data Shipments',
+      'Query started',
+      'Output follows',
+      'validflag\tID\tState',
+      '0\t002\tPending'
+    ].join('\r\n');
+    const expected=[
+      {name:'Orders',headers:['validflag','ID','State'],rows:[['1','001','Ready'],['?','table-data','Example']]},
+      {name:'Shipments',headers:['validflag','ID','State'],rows:[['0','002','Pending']]}
+    ];
+    for(const format of ['auto','cli-table-data']) {
+      const result=ImportEngine.parse(input,{format});
+      assert.equal(result.format,'cli-table-data');
+      assert.deepEqual(result.tables.map(({name,headers,rows})=>({name,headers,rows})),expected,format);
+      assert.deepEqual(result.diagnostics,[]);
+    }
+  });
+
   it('uses a legacy command prefix with a following flag header to identify a whole CLI block',()=>{
     const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
     const input='switch# table-data Inventory\nvalidflag ID Name\n1 001 Alice';
