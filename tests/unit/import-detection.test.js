@@ -100,11 +100,15 @@ describe('bounded automatic detection',()=>{
       '1          101      001     2',
       '',
       'validflag   OrderID   ItemID   Qty',
-      '0           102       001      3'
+      '0           102       001      3',
+      '[end of output]',
+      'validflag Code Status',
+      '1 201 OK'
     ].join('\r\n');
     const expected=[
       {name:'T1',headers:['validflag','ID','Name'],rows:[['1','001','Relay  Controller  Plus']]},
-      {name:'T2',headers:['validflag','OrderID','ItemID','Qty'],rows:[['1','101','001','2'],['0','102','001','3']]}
+      {name:'T2',headers:['validflag','OrderID','ItemID','Qty'],rows:[['1','101','001','2'],['0','102','001','3']]},
+      {name:'T3',headers:['validflag','Code','Status'],rows:[['1','201','OK']]}
     ];
     for(const format of ['auto','cli-table-data']) {
       const result=ImportEngine.parse(input,{format});
@@ -131,6 +135,42 @@ describe('bounded automatic detection',()=>{
     const expected=[
       {name:'Inventory',headers:['validflag','ID','Name'],rows:[['1','001','Alice']]},
       {name:'Orders',headers:['validflag','ItemID','Qty'],rows:[['1','001','2']]}
+    ];
+    for(const format of ['auto','cli-table-data']) {
+      const result=ImportEngine.parse(input,{format});
+      assert.equal(result.format,'cli-table-data');
+      assert.deepEqual(result.tables.map(({name,headers,rows})=>({name,headers,rows})),expected);
+      assert.deepEqual(result.diagnostics,[]);
+    }
+  });
+
+  it('parses every named CLI block across multiline command output and different layouts',()=>{
+    const {OTA}=loadModules(['import-engine']);const {ImportEngine}=OTA.require('import-engine');
+    const input=[
+      '[TEST]d c d r table-data table-data Inventory',
+      'Query started',
+      'validflag ID Name',
+      '1 001 Alice',
+      '? table-data Example',
+      '0 002 Bob',
+      '[RUN] [node,1] show table-data Orders --fields "ID,Qty"',
+      'Query started',
+      '-------- results --------',
+      'Output follows',
+      '',
+      'validflag\tOrderID\tQty',
+      '1\t101\t2',
+      '[node,2] show table-data Logs',
+      'Query started',
+      'Output follows',
+      '|\tvalidflag | Event | Message |',
+      '| --- | --- | --- |',
+      '|1|201|Contains table-data text|'
+    ].join('\r\n');
+    const expected=[
+      {name:'Inventory',headers:['validflag','ID','Name'],rows:[['1','001','Alice'],['?','table-data','Example'],['0','002','Bob']]},
+      {name:'Orders',headers:['validflag','OrderID','Qty'],rows:[['1','101','2']]},
+      {name:'Logs',headers:['validflag','Event','Message'],rows:[['1','201','Contains table-data text']]}
     ];
     for(const format of ['auto','cli-table-data']) {
       const result=ImportEngine.parse(input,{format});

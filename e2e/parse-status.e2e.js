@@ -4,6 +4,19 @@ const activeCard = page => page.locator('#cardList .data-card.active');
 const headerText = 'alpha,beta\none,two\nthree,four';
 const formatTieText = 'id,name;state\n1,Alice;ok';
 const irregularText = '报告\nid,name\n1,Alice\nbad,too,many,fields\n2,Bob\n结束';
+const cliTranscript = (inventoryRows = ['1 001 Alice']) => [
+  'switch# show table-data Inventory',
+  '-------- results --------',
+  'validflag ID Name',
+  ...inventoryRows,
+  '',
+  '[RUN] [node,1] show table-data Orders',
+  'Query started',
+  '-------- results --------',
+  'Output follows',
+  '| validflag | OrderID | ItemID | Qty |',
+  '| 1 | 101 | 001 | 2 |'
+].join('\n');
 
 test.beforeEach(async ({page}) => {
   await page.goto('/index.html');
@@ -107,17 +120,7 @@ test('旧版命名 CLI 选段保留两张原表与完整记录', async ({page}) 
 });
 
 test('同一卡片粘贴两段 CLI 命令输出后分别显示两张表', async ({page, context}) => {
-  const text = [
-    'switch# show table-data Inventory',
-    '-------- results --------',
-    'validflag ID Name',
-    '1 001 Alice',
-    '',
-    '[node,1] show table-data Orders',
-    '-------- results --------',
-    'validflag OrderID ItemID Qty',
-    '1 101 001 2'
-  ].join('\n');
+  const text = cliTranscript();
   const input = page.locator('#rawInput');
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], {origin:new URL(page.url()).origin});
   await page.evaluate(value => navigator.clipboard.writeText(value), text);
@@ -135,6 +138,20 @@ test('同一卡片粘贴两段 CLI 命令输出后分别显示两张表', async 
   await expect(tables.nth(1).locator('thead .th-label')).toHaveText(['validflag','OrderID','ItemID','Qty']);
   await expect(tables.nth(1).locator('tbody').getByRole('cell')).toHaveText(['1','101','001','2']);
   await expect(input).toHaveValue(text);
+});
+
+test('后台解析同一份 CLI 文本时可切换到第一万行之后的第二张表', async ({page}) => {
+  const text = cliTranscript(Array(12000).fill('1 001 Alice'));
+  await page.locator('#sourceFileInput').setInputFiles({
+    name:'cli-output.txt', mimeType:'text/plain', buffer:Buffer.from(text)
+  });
+  await expect(activeCard(page).locator('.data-card-summary')).toContainText('CLI table-data · 2 表');
+  const picker = page.locator('#previewTableSelect');
+  await expect(picker.locator('option')).toHaveCount(2);
+  await picker.selectOption('Orders');
+  const orders = page.getByRole('table', {name:'Orders 列表头预览'});
+  await expect(orders.locator('thead .th-label')).toHaveText(['validflag','OrderID','ItemID','Qty']);
+  await expect(orders.locator('tbody tr').getByRole('cell')).toHaveText(['1','101','001','2']);
 });
 
 test('候选详情可选查看，关闭后仍保留预览区的就地选择', async ({page}) => {
