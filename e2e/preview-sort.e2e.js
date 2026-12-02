@@ -29,6 +29,68 @@ async function expectCopiedTable(page, firstCell, text) {
     .toBe(text);
 }
 
+test('keeps the sort toolbar aligned, contained and keyboard accessible', async ({ page }) => {
+  const name = `Scores_${'LongTableName_'.repeat(10)}summary`;
+  const fieldName = `Score_${'LongFieldName_'.repeat(10)}amount`;
+  await page.setViewportSize({ width:1440, height:900 });
+  await parseSource(page, JSON.stringify({
+    [name]: [
+      { Status:'keep', [fieldName]:'0x123' },
+      { Status:'keep', [fieldName]:'unknown' },
+      { Status:'drop', [fieldName]:'1' },
+    ],
+    Other: [{ Status:'keep' }],
+  }));
+  const card = previewCard(page, name);
+  const header = card.locator('.table-meta');
+  const field = header.getByRole('combobox', { name:'排序字段' });
+  const type = header.getByRole('combobox', { name:'排序类型' });
+  const direction = header.getByRole('combobox', { name:'排序方向' });
+  const title = header.getByText(name, { exact:true });
+  const collapse = header.getByRole('button', { name:'折叠表格' });
+  const orientation = header.getByRole('button', { name:'行表头', exact:true });
+  const clearFilter = header.getByRole('button', { name:/清除.*筛选/ });
+  const warning = header.getByText(/^1 个值无法转换为数值/);
+
+  await filterColumn(page, card, 'Status', 'keep');
+  await field.selectOption(fieldName);
+  await type.selectOption('number');
+  await expect(warning).toBeVisible();
+  await expect(clearFilter).toBeVisible();
+
+  for (const width of [1440, 900, 375]) {
+    await page.setViewportSize({ width, height:900 });
+    const [container, ...boxes] = await Promise.all([
+      header, field, type, direction, title, collapse, orientation, clearFilter, warning,
+    ].map(locator => locator.boundingBox()));
+    const sortBoxes = boxes.slice(0, 3);
+    for (const box of sortBoxes.slice(1)) {
+      expect(Math.abs(box.y - sortBoxes[0].y), `sort controls align at ${width}px`).toBeLessThanOrEqual(1);
+      expect(box.height).toBe(sortBoxes[0].height);
+    }
+    for (const box of boxes) {
+      expect(box.x).toBeGreaterThanOrEqual(container.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(container.x + container.width + 1);
+    }
+    const collapseBox = boxes[4];
+    expect(container.x + container.width - (collapseBox.x + collapseBox.width)).toBeLessThanOrEqual(24);
+    expect(collapseBox.y).toBeLessThanOrEqual(sortBoxes[0].y + 1);
+  }
+  await expect(title).toHaveAttribute('title', name);
+  await expect(field).toHaveAttribute('title', fieldName);
+
+  await orientation.press('Enter');
+  await expect(card.getByRole('table', { name:`${name} 行表头预览` })).toBeVisible();
+  await expect(orientation).toBeFocused();
+  await collapse.press('Enter');
+  const expand = header.getByRole('button', { name:'展开表格' });
+  await expect(expand).toBeFocused();
+  await expect(field).toBeHidden();
+  await expand.press('Enter');
+  await expect(collapse).toBeFocused();
+  await expect(field).toHaveValue(fieldName);
+});
+
 test('sort from the keyboard, filter and copy the sorted preview in both orientations', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin:'http://127.0.0.1:4173' });
   const source = JSON.stringify({
@@ -46,8 +108,10 @@ test('sort from the keyboard, filter and copy the sorted preview in both orienta
   const type = scores.getByRole('combobox', { name:'排序类型' });
   const ids = scores.locator('tbody tr td:first-child');
   await expect(field).toHaveValue('');
-  await expect(direction).toBeDisabled();
-  await expect(type).toBeDisabled();
+  await expect(direction).toBeHidden();
+  await expect(type).toBeHidden();
+  await expect(scores.locator('select[aria-label="排序方向"]')).toBeDisabled();
+  await expect(scores.locator('select[aria-label="排序类型"]')).toBeDisabled();
 
   await field.press('End');
   await expect(field).toHaveValue('Score');
@@ -83,8 +147,8 @@ test('sort from the keyboard, filter and copy the sorted preview in both orienta
 
   await field.selectOption('');
   await expect(transposedIds).toHaveText(['keep blank', 'keep ten', 'keep two A', 'keep two B']);
-  await expect(direction).toBeDisabled();
-  await expect(type).toBeDisabled();
+  await expect(direction).toBeHidden();
+  await expect(type).toBeHidden();
   await expect(page.locator('#rawInput')).toHaveValue(source);
 
   await field.selectOption('Score');

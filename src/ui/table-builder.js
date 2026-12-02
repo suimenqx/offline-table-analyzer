@@ -5,14 +5,13 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
 const TableBuilder = {
     buildSortControls(table, sort, onSortChange) {
         const controls = createEl('span', 'table-sort');
-        controls.dataset.tableName = table.name;
         controls.setAttribute('role','group');
         controls.setAttribute('aria-label',`${table.name} 排序`);
-        controls.ondblclick = event => event.stopPropagation();
         const addSelect = (name, label, options) => {
             const select = createEl('select');
-            select.dataset.previewSort = name;
+            select.dataset.previewControl = `sort-${name}`;
             select.setAttribute('aria-label', label);
+            select.title = label;
             for(const [value,text] of options) {
                 const option = createEl('option');
                 option.value = value;
@@ -23,24 +22,30 @@ const TableBuilder = {
         };
         const field = addSelect('field','排序字段',[['','原始顺序'],...table.headers.map(header => [header,header])]);
         const type = addSelect('type','排序类型',[['auto','自动'],['number','数值'],['text','文本']]);
-        type.title = '排序类型';
         const direction = addSelect('direction','排序方向',[['asc','升序'],['desc','降序']]);
         field.value = table.headers.includes(sort?.field) ? sort.field : '';
         type.value = field.value ? sort.type ?? 'auto' : 'auto';
         direction.value = field.value ? sort.direction : 'asc';
-        type.disabled = direction.disabled = !field.value;
+        const syncField = () => {
+            field.title = field.value || '选择排序字段';
+            for(const select of [type,direction]) {
+                select.hidden = select.disabled = !field.value;
+            }
+        };
+        syncField();
         const apply = () => onSortChange({field:field.value,direction:direction.value,type:type.value});
         field.onchange = () => {
             type.value = 'auto';
             direction.value = 'asc';
-            type.disabled = direction.disabled = !field.value;
+            syncField();
             apply();
         };
         type.onchange = direction.onchange = apply;
-        const label = createEl('label');
-        label.textContent = '排序';
-        label.appendChild(field);
-        controls.appendChild(label);
+        const caption = createEl('span','table-sort-caption');
+        caption.textContent = '排序';
+        caption.setAttribute('aria-hidden','true');
+        controls.appendChild(caption);
+        controls.appendChild(field);
         controls.appendChild(type);
         controls.appendChild(direction);
         return controls;

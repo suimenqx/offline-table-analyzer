@@ -258,15 +258,34 @@
         /* Preview */
         .preview-area { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: linear-gradient(180deg, var(--bg-app) 0%, var(--bg-elevated) 100%); }
         .meta-tag { background: rgba(15, 23, 42, 0.04); padding: 4px 8px; border-radius: 999px; font-size: 11px; color: var(--text-mid); }
-        .table-meta-actions { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-        .table-sort, .table-sort label { display: inline-flex; align-items: center; gap: 4px; }
-        .table-sort { max-width: 100%; flex-wrap: wrap; }
-        .table-sort label { min-width: 0; white-space: nowrap; }
-        .table-sort select { width: auto; height: 28px; padding: 0 5px; font-size: 11px; }
-        .table-sort [data-preview-sort="field"] { min-width: 0; max-width: 10rem; text-overflow: ellipsis; }
-        .table-sort select:disabled { opacity: 0.55; }
-        .table-sort-warning { color: color-mix(in srgb, var(--text-strong) 70%, var(--warning)); }
-        .table-join-action { white-space: nowrap; }
+        .table-meta-body, .table-meta-summary, .table-meta-commands, .table-meta-view-controls {
+            display: flex; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%;
+        }
+        .table-meta-body { gap: 6px 10px; }
+        .table-meta-summary { flex: 1 1 auto; min-height: var(--table-control-height); gap: 4px 8px; }
+        .table-meta-identity, .table-meta-counts { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: 6px; }
+        .table-meta-identity .meta-tag { flex: none; white-space: nowrap; }
+        .table-meta-identity .table-view-badge { color: var(--primary-hover); background: var(--primary-soft); border-color: transparent; }
+        .table-meta-counts .meta-tag { padding: 0; border: 0; border-radius: 0; background: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .table-meta-counts .meta-tag + .meta-tag { border-inline-start: 1px solid var(--border); padding-inline-start: 6px; }
+        .table-meta-commands { gap: 2px; }
+        .table-meta-commands button { color: var(--text-mid); padding-inline: 7px; }
+        .table-meta-view-controls { flex-wrap: nowrap; gap: 6px; }
+        .table-meta-view-controls .table-view-toggle { flex: none; }
+        .table-sort {
+            display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: var(--table-control-height);
+            border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated);
+        }
+        .table-sort-caption { flex: none; padding-inline: 7px; font-weight: 700; white-space: nowrap; }
+        .table-sort select {
+            flex: none; width: auto; height: 100%; padding-inline: 5px; border: 0; border-inline-start: 1px solid var(--border);
+            border-radius: 0; background: transparent; font-size: 12px;
+        }
+        .table-sort select:focus { box-shadow: none; }
+        .table-sort select:focus-visible { outline-offset: -2px; }
+        .table-sort [data-preview-control="sort-field"] { flex-shrink: 1; min-width: 0; max-width: 10rem; text-overflow: ellipsis; }
+        [data-theme="dark"] .table-sort select { color-scheme: dark; }
+        .table-sort-warning { margin: 0; font-size: 11px; color: color-mix(in srgb, var(--text-strong) 70%, var(--warning)); }
         .join-scope { margin:6px 0 10px; font-size:12px; }
         #jeKeySearch { margin:10px 0 5px; }
         #jeSameNames, #jeUpstreamRepair, #jeDiagnosticControls { margin-top:10px; }
@@ -280,20 +299,26 @@
         #jeUpstreamRepair[hidden], #jeImpactChoice[hidden] { display:none; }
         .join-export-issues { overflow-wrap:anywhere; padding-inline-start:22px; }
         .join-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
-        .table-collapse-toggle { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 8px; color: var(--text-mid); }
+        .table-meta .table-collapse-toggle { width: var(--table-control-height); height: var(--table-control-height); border-radius: 7px; }
         .table-collapse-toggle:hover { background: var(--bg-hover); border-color: var(--border); color: var(--text-strong); }
         .collapse-chevron { width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); transition: transform .12s ease; }
         .table-collapse-toggle[aria-expanded="false"] .collapse-chevron { transform: rotate(-45deg) translate(-1px, -1px); }
-        .table-view-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); }
-        .table-view-toggle button { border: 0; background: transparent; color: var(--text-mid); padding: 4px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .table-view-toggle button.active { color: var(--primary); background: var(--primary-soft); }
+        .table-view-toggle { display: inline-flex; align-items: center; gap: 2px; height: var(--table-control-height); padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); }
+        .table-view-toggle button { height: 100%; border: 0; padding: 0 6px; border-radius: 4px; background: transparent; color: var(--text-mid); font-size: 11px; }
+        .table-view-toggle button[aria-pressed="true"] { color: var(--primary-hover); background: var(--primary-soft); }
         .row-header-th { position: sticky; left: 0; z-index: 6; min-width: 140px; max-width: 260px; background: var(--bg-elevated) !important; box-shadow: 1px 0 0 var(--border); }
         td.row-header-cell { font-weight: 700; color: var(--text-strong); background: var(--bg-elevated) !important; position: sticky; left: 0; z-index: 4; box-shadow: 1px 0 0 var(--border); white-space: nowrap; }
 
         .table-container { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; margin: 0 0 14px 0; display: flex; flex-direction: column; overflow: visible; box-shadow: var(--shadow-xs); }
         .table-scroll { max-width: 100%; max-height: calc(100vh - 260px); overflow: auto; overscroll-behavior: contain; border-radius: 0 0 11px 11px; }
-        .table-meta { padding: 10px 14px; background: var(--bg-elevated); border-bottom: 1px solid var(--border); display: flex; gap: 10px; font-family: var(--font-table-title); font-size: 12px; color: var(--text-mid); align-items: center; flex-wrap: wrap; }
-        .table-title { color: var(--text-strong); font-family: var(--font-table-title); font-size: 13px; font-weight: 750; letter-spacing: 0.01em; }
+        .table-meta {
+            --table-control-height: 28px;
+            position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+            gap: 4px 6px; min-height: 44px; padding: 7px 10px; border-radius: 11px 11px 0 0;
+            border-bottom: 1px solid var(--border); background: var(--bg-card); font-size: 12px; color: var(--text-mid);
+        }
+        .table-meta:only-child { border-radius: inherit; border-bottom: 0; }
+        .table-title { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font-family: var(--font-table-title); font-size: 13px; font-weight: 750; letter-spacing: 0.01em; }
         .filterable-th { cursor: pointer; position: relative; }
         .filterable-th .th-label { display: inline-flex; align-items: center; gap: 6px; }
         .filterable-th .th-filter-dot { display: inline-block; width: 8px; height: 8px; background: var(--primary); border-radius: 50%; }
@@ -679,7 +704,6 @@
         .join-warning { padding: 8px 16px; max-height: 6em; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; color: var(--text-strong); border-left: 3px solid var(--warning); background: var(--bg-card); }
         .preview-area { padding: 14px 16px 18px; gap: 12px; background: var(--bg-app); }
         .table-container { border-radius: 12px; box-shadow: none; overflow: visible; margin: 0; }
-        .table-meta { min-height: 46px; padding: 8px 11px; background: var(--bg-card); position: relative; top: auto; z-index: 1; }
         .meta-tag { background: var(--bg-elevated); border: 1px solid var(--border); padding: 3px 7px; }
         .table-scroll { max-height: calc(100vh - 238px); }
         th, td { padding: 8px 11px; }
@@ -743,9 +767,13 @@
             #toggleSidebarMobileBtn { display: inline-flex; }
             .preview-area { padding: 9px; }
             .parse-feedback, .parse-feedback.is-empty { padding: 18px; gap: 10px; }
-            .table-meta { top: auto; }
+            .table-sort-caption { padding-inline: 5px; }
+            .table-sort select, .table-view-toggle button { padding-inline: 4px; }
             .statusbar { padding: 4px 9px; }
             .statusbar .status-secondary { display: none; }
+        }
+        @media (max-width: 360px) {
+            .table-meta-view-controls { flex-wrap: wrap; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -8683,14 +8711,13 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
 const TableBuilder = {
     buildSortControls(table, sort, onSortChange) {
         const controls = createEl('span', 'table-sort');
-        controls.dataset.tableName = table.name;
         controls.setAttribute('role','group');
         controls.setAttribute('aria-label',`${table.name} 排序`);
-        controls.ondblclick = event => event.stopPropagation();
         const addSelect = (name, label, options) => {
             const select = createEl('select');
-            select.dataset.previewSort = name;
+            select.dataset.previewControl = `sort-${name}`;
             select.setAttribute('aria-label', label);
+            select.title = label;
             for(const [value,text] of options) {
                 const option = createEl('option');
                 option.value = value;
@@ -8701,24 +8728,30 @@ const TableBuilder = {
         };
         const field = addSelect('field','排序字段',[['','原始顺序'],...table.headers.map(header => [header,header])]);
         const type = addSelect('type','排序类型',[['auto','自动'],['number','数值'],['text','文本']]);
-        type.title = '排序类型';
         const direction = addSelect('direction','排序方向',[['asc','升序'],['desc','降序']]);
         field.value = table.headers.includes(sort?.field) ? sort.field : '';
         type.value = field.value ? sort.type ?? 'auto' : 'auto';
         direction.value = field.value ? sort.direction : 'asc';
-        type.disabled = direction.disabled = !field.value;
+        const syncField = () => {
+            field.title = field.value || '选择排序字段';
+            for(const select of [type,direction]) {
+                select.hidden = select.disabled = !field.value;
+            }
+        };
+        syncField();
         const apply = () => onSortChange({field:field.value,direction:direction.value,type:type.value});
         field.onchange = () => {
             type.value = 'auto';
             direction.value = 'asc';
-            type.disabled = direction.disabled = !field.value;
+            syncField();
             apply();
         };
         type.onchange = direction.onchange = apply;
-        const label = createEl('label');
-        label.textContent = '排序';
-        label.appendChild(field);
-        controls.appendChild(label);
+        const caption = createEl('span','table-sort-caption');
+        caption.textContent = '排序';
+        caption.setAttribute('aria-hidden','true');
+        controls.appendChild(caption);
+        controls.appendChild(field);
         controls.appendChild(type);
         controls.appendChild(direction);
         return controls;
@@ -14734,21 +14767,17 @@ const App = {
 
     appendPreviewModeToggle(meta, tableName, mode) {
         const wrap = createEl('span', 'table-view-toggle');
-        wrap.title = '切换预览方向：列表头 / 行表头';
-        wrap.onclick = e => e.stopPropagation();
-        wrap.ondblclick = e => e.stopPropagation();
-        const colBtn = createEl('button');
-        colBtn.type = 'button';
-        colBtn.textContent = '列表头';
-        colBtn.className = mode === 'column-header' ? 'active' : '';
-        colBtn.onclick = e => { e.stopPropagation(); this.setTablePreviewMode(tableName, 'column-header'); };
-        const rowBtn = createEl('button');
-        rowBtn.type = 'button';
-        rowBtn.textContent = '行表头';
-        rowBtn.className = mode === 'row-header' ? 'active' : '';
-        rowBtn.onclick = e => { e.stopPropagation(); this.setTablePreviewMode(tableName, 'row-header'); };
-        wrap.appendChild(colBtn);
-        wrap.appendChild(rowBtn);
+        wrap.setAttribute('role','group');
+        wrap.setAttribute('aria-label','预览方向');
+        for(const [value,label] of [['column-header','列表头'],['row-header','行表头']]) {
+            const button = createEl('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.dataset.previewControl = value;
+            button.setAttribute('aria-pressed',String(mode === value));
+            button.onclick = () => this.setTablePreviewMode(tableName, value);
+            wrap.appendChild(button);
+        }
         meta.appendChild(wrap);
     },
 
@@ -15805,13 +15834,13 @@ validflag Time      Level   Message                 Code
         const div = $('previewArea');
         const focused = document.activeElement;
         const focusedHeader = focused?.closest?.('[data-filter-column]');
-        const sortControl = focused?.dataset?.previewSort;
-        const sortTable = sortControl && focused.closest('.table-sort')?.dataset.tableName;
+        const control = focused?.dataset?.previewControl;
+        const controlTable = control && focused.closest('.table-meta')?.dataset.tableName;
         this.renderPreviewContent(div, processedOverride);
         FilterController.syncPreview(div, focusedHeader);
-        if(sortControl && document.activeElement === document.body) {
-            const controls = Array.from(div.querySelectorAll('.table-sort')).find(el => el.dataset.tableName === sortTable);
-            controls?.querySelector(`[data-preview-sort="${sortControl}"]`)?.focus({preventScroll:true});
+        if(control && document.activeElement === document.body) {
+            const meta = Array.from(div.querySelectorAll('.table-meta')).find(el => el.dataset.tableName === controlTable);
+            meta?.querySelector(`[data-preview-control="${control}"]`)?.focus({preventScroll:true});
         }
     },
 
@@ -15889,61 +15918,61 @@ validflag Time      Level   Message                 Code
 
             const card = createEl('div', 'table-container');
             const meta = createEl('div', 'table-meta');
+            meta.dataset.tableName = t.name;
             if(t.isView && t.name === (pendingJoin?.name || focusedJoin)) {
                 meta.tabIndex = -1;
                 meta.dataset.joinFocus = t.name;
                 joinHeader = meta;
             }
-            meta.ondblclick = () => this.toggleTableCollapse(t.name);
+            meta.ondblclick = event => {
+                if(!event.target.closest('button, select, .table-sort')) this.toggleTableCollapse(t.name);
+            };
+            const metaBody = createEl('div','table-meta-body');
+            const summary = createEl('div','table-meta-summary');
+            const identity = createEl('span','table-meta-identity');
             const nameSpan = createEl('span', 'table-title');
             nameSpan.textContent = t.name;
-            meta.appendChild(nameSpan);
+            nameSpan.title = t.name;
+            identity.appendChild(nameSpan);
             if(t.isView) {
-                const badge = createEl('span', 'meta-tag'); badge.style.color='var(--primary)'; badge.style.background='var(--primary-soft)'; badge.textContent='VIEW'; meta.appendChild(badge);
+                const badge = createEl('span','meta-tag table-view-badge');
+                badge.textContent = 'VIEW';
+                identity.appendChild(badge);
             } else if(t.editSource === null) {
                 const badge = createEl('span','meta-tag');
                 badge.textContent = '拼接 · 只读';
-                meta.appendChild(badge);
+                identity.appendChild(badge);
             }
-            const rowTag = createEl('span', 'meta-tag'); rowTag.textContent = `Row: ${TableUtils.rowCount(t)}`; meta.appendChild(rowTag);
-            const showTag = createEl('span', 'meta-tag'); showTag.textContent = `Show: ${res.totalRows ?? res.rows.length}`; meta.appendChild(showTag);
-            if(!isCollapsed && res.invalidSortValues) {
-                const warning = createEl('span', 'meta-tag table-sort-warning');
-                warning.textContent = `${res.invalidSortValues.toLocaleString('zh-CN')} 个值无法转换为数值，已置底`;
-                meta.appendChild(warning);
-            }
+            summary.appendChild(identity);
+            const counts = createEl('span','table-meta-counts');
+            const rowTag = createEl('span','meta-tag'); rowTag.textContent = `Row: ${TableUtils.rowCount(t)}`; counts.appendChild(rowTag);
+            const showTag = createEl('span','meta-tag'); showTag.textContent = `Show: ${res.totalRows ?? res.rows.length}`; counts.appendChild(showTag);
+            summary.appendChild(counts);
             if(singleTableView) {
                 const modeTag = createEl('span', 'meta-tag');
                 modeTag.textContent = `单表查看 · 共 ${combined.length} 表`;
-                meta.appendChild(modeTag);
+                summary.appendChild(modeTag);
             }
+            metaBody.appendChild(summary);
+            const commands = createEl('div','table-meta-commands');
             if(filterCount > 0) {
-                const clear = createEl('button', 'sm meta-tag');
+                const clear = createEl('button', 'sm ghost');
                 clear.type = 'button';
                 clear.textContent = `清除本表列筛选（${filterCount}）`;
                 clear.onclick = () => {
                     card.querySelector('[data-filter-column]')?.focus({ preventScroll:true });
                     FilterController.clearTableFilters(t.name);
                 };
-                meta.appendChild(clear);
+                commands.appendChild(clear);
             }
-            const tableActions = createEl('span', 'table-meta-actions');
-            const collapseBtn = createEl('button', 'icon-btn sm table-collapse-toggle');
-            collapseBtn.type = 'button';
-            collapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
-            collapseBtn.setAttribute('aria-label', isCollapsed ? '展开表格' : '折叠表格');
-            collapseBtn.title = isCollapsed ? '展开表格' : '折叠表格';
-            collapseBtn.appendChild(createEl('span', 'collapse-chevron'));
-            collapseBtn.onclick = event => { event.stopPropagation(); this.toggleTableCollapse(t.name); };
-            meta.appendChild(tableActions);
             const mode = this.getTablePreviewMode(t.name);
             const joinSource = t.isView ? t.name.slice('JOIN:'.length) : t.name;
             if(joinSources.size > 1 && joinSources.has(joinSource)) {
-                const button = createEl('button', 'sm table-join-action');
+                const button = createEl('button', 'sm ghost');
                 button.type = 'button';
                 button.textContent = t.isView ? '继续关联' : '关联其他表';
                 button.onclick = event => { event.stopPropagation(); JoinEditor.openFrom(joinSource,t.isView); };
-                tableActions.appendChild(button);
+                commands.appendChild(button);
             }
             if(t.isView) {
                 const actions = [
@@ -15951,22 +15980,40 @@ validflag Time      Level   Message                 Code
                     ['导出此结果',()=>ExportController.exportExcel('preview',{table:t.name})]
                 ];
                 for(const [label,perform] of actions) {
-                    const button = createEl('button','sm table-join-action');
+                    const button = createEl('button','sm ghost');
                     button.type = 'button';
                     button.textContent = label;
                     if(label === '导出此结果') button.title = '仅导出此视图的全部筛选行与显示列';
                     button.onclick = event => {event.stopPropagation();perform();};
-                    tableActions.appendChild(button);
+                    commands.appendChild(button);
                 }
             }
+            const viewControls = createEl('div','table-meta-view-controls');
             if(!isCollapsed && t.headers.length) {
-                tableActions.appendChild(TableBuilder.buildSortControls(t,ui.tableSorts[t.name],sort => {
+                viewControls.appendChild(TableBuilder.buildSortControls(t,ui.tableSorts[t.name],sort => {
                     if(Store.getDocument() !== doc || doc.sourceRevision !== sourceRevision) return;
                     dispatch('preview:tableSort',{table:t.name,...sort});
                 }));
             }
-            this.appendPreviewModeToggle(tableActions, t.name, mode);
-            tableActions.appendChild(collapseBtn);
+            this.appendPreviewModeToggle(viewControls, t.name, mode);
+            metaBody.appendChild(viewControls);
+            if(commands.children.length) metaBody.appendChild(commands);
+            if(!isCollapsed && res.invalidSortValues) {
+                const warning = createEl('p','table-sort-warning');
+                warning.textContent = `${res.invalidSortValues.toLocaleString('zh-CN')} 个值无法转换为数值，排在有效数值之后`;
+                metaBody.appendChild(warning);
+            }
+            meta.appendChild(metaBody);
+
+            const collapseBtn = createEl('button','icon-btn sm table-collapse-toggle');
+            collapseBtn.type = 'button';
+            collapseBtn.dataset.previewControl = 'collapse';
+            collapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
+            collapseBtn.setAttribute('aria-label', isCollapsed ? '展开表格' : '折叠表格');
+            collapseBtn.title = isCollapsed ? '展开表格' : '折叠表格';
+            collapseBtn.appendChild(createEl('span','collapse-chevron'));
+            collapseBtn.onclick = () => this.toggleTableCollapse(t.name);
+            meta.appendChild(collapseBtn);
             card.appendChild(meta);
             if(isCollapsed) {
                 div.appendChild(card);
