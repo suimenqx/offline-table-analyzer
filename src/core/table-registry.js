@@ -274,12 +274,12 @@ const TableRegistry = {
         return [
             ...raw.map(table=>({value:table.name,name:table.name,headers:table.headers,rows:TableUtils.rowCount(table),
                 origin:table.joinSource?.cardIds.map(id=>Store.getCard(id)?.title).filter(Boolean).join('、'),
-                ref:{kind:'table',...table.joinSource}})),
+                ref:{kind:'table',...table.joinSource},source:table})),
             ...views.map(view=>{
                 let value = view.view;
                 while(used.has(value)) value = `JOIN:${value}`;
                 used.add(value);
-                return {value,name:view.view,rows:this._joinRows?.get(`JOIN:${view.view}`),ref:{kind:'view',...(view.id ? {id:view.id} : {})},
+                return {value,name:view.view,rows:this._joinRows?.get(`JOIN:${view.view}`),ref:{kind:'view',...(view.id ? {id:view.id} : {})},source:view,
                     ...Joiner.describeView(raw,view,views,[],memo)};
             })
         ];

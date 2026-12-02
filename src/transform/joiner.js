@@ -25,7 +25,6 @@ const indexHeaders = headers => new Map(headers.map((name,i) => [name,i]));
 const normalizeName = name => name.normalize('NFKC').toLowerCase().replace(/[\s_.-]+/gu, '');
 const keySuffix = name => name.match(/(?:identifier|number|code|key|id|编号|编码|标识|单号|序号)$/u)?.[0] || '';
 const sideOf = token => token.side === 'right' || token.side === 'r' ? 'r' : 'l';
-const sameCards = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every(id => b.includes(id));
 
 function checkProjection(tokens, left, right) {
     if(!tokens.length) return '没有配置输出字段';
@@ -108,12 +107,19 @@ const Joiner = {
         return issues.join('，');
     },
     findSource(rawTables, views, name, ref) {
-        const raw = ref?.kind === 'view' ? [] : rawTables.filter(table => {
-            if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
-                return table.joinSource?.table === ref.table && sameCards(table.joinSource.cardIds,ref.cardIds);
-            }
-            return table.name === name;
-        });
+        let raw = [];
+        if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
+            const {cardIds} = ref;
+            const valid = cardIds.length > 0 && new Set(cardIds).size === cardIds.length;
+            const matches = valid ? rawTables.filter(({joinSource}) => Array.isArray(joinSource?.cardIds) &&
+                joinSource.table === ref.table && joinSource.cardIds.length >= cardIds.length &&
+                cardIds.every(id => joinSource.cardIds.includes(id))) : [];
+            // Keep exact matches first. A compatible pool can grow while retaining every bound card.
+            const exact = matches.filter(({joinSource}) => joinSource.cardIds.length === cardIds.length);
+            raw = exact.length ? exact : matches;
+        } else if(ref?.kind !== 'view') {
+            raw = rawTables.filter(table => table.name === name);
+        }
         const derived = ref?.kind === 'table' ? [] : views.filter(view => view &&
             (ref?.kind === 'view' && ref.id ? view.id === ref.id : view.view === name));
         if(raw.length + derived.length > 1) return {error:`来源“${name}”有多个同名对象，请重新选择来源`};

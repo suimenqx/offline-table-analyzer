@@ -35,8 +35,8 @@ function relationSyntaxIssue(rels) {
 }
 
 const JoinEditor = {
-    state: { editIdx: -1, rels: [], lSel: [], rSel: [], order: [], dirty: false, lOnlySel: false, rOnlySel: false, showL: true, showR: true, prevLeft: null, prevRight: null, selectedOrderIdx: -1 },
-    metaCache: {},
+    state: { editIdx: -1, rels: [], lSel: [], rSel: [], order: [], dirty: false, lOnlySel: false, rOnlySel: false, showL: true, showR: true, prevLeft: null, prevRight: null, selectedOrderIdx: -1, sourceRefs: {} },
+    columnMeta: new Map(),
     sourceErrors: {l:'', r:''},
     dragIdx: null,
     escapeHtml,
@@ -152,20 +152,17 @@ const JoinEditor = {
     },
     savedSource(name,ref,side) {
         if(!name) return '';
-        const items = [...this.sources.values()];
-        const match = items.filter(item => {
-            if(ref?.kind && item.ref.kind !== ref.kind) return false;
-            if(ref?.kind === 'view' && ref.id) return ref.id === item.ref.id;
-            if(ref?.kind === 'table' && Array.isArray(ref.cardIds)) {
-                const ids = item.ref.cardIds || [];
-                return item.ref.table === ref.table && ids.length === ref.cardIds.length && ref.cardIds.every(id=>ids.includes(id));
-            }
-            return item.name === name;
-        });
-        if(match.length === 1) return match[0].value;
+        const items = [...this.sources.values()].filter(item => !item.missing);
+        const raw = items.filter(item => item.ref.kind === 'table').map(item => item.source);
+        const views = items.filter(item => item.ref.kind === 'view').map(item => item.source);
+        const {table,view,error} = Joiner.findSource(raw,views,name,ref);
+        const match = (table || view) && items.find(item => item.source === (table || view));
+        if(match) {
+            this.state.sourceRefs[side] = ref?.kind === 'table' && Array.isArray(ref.cardIds) ? ref : undefined;
+            return match.value;
+        }
         let value = name;
         while(this.sources.has(value)) value = `待修复:${value}`;
-        const error = match.length ? `“${name}”同名，请重新选择来源` : `来源“${name}”不可用`;
         this.sources.set(value,{value,name,ref:ref || {kind:side},missing:true,headers:[],error});
         return value;
     },
@@ -195,12 +192,18 @@ const JoinEditor = {
     },
     getColMeta(tableName, col) {
         if(!tableName || !col) return { type: 'empty', sample: '-' };
-        const key = `${Store.revision}::${tableName}::${col}`;
-        if(this.metaCache[key]) return this.metaCache[key];
-        const table = this.getTableData(tableName);
-        if(!table) return { type: 'empty', sample: '-' };
-        const idx = table.headers.indexOf(col);
-        if(idx === -1) return { type: 'empty', sample: '-' };
+        if(this.columnMetaRevision !== Store.revision) {
+            this.columnMeta.clear();
+            this.columnMetaRevision = Store.revision;
+        }
+        if(!this.columnMeta.has(tableName)) {
+            const table = this.getTableData(tableName);
+            this.columnMeta.set(tableName, {table, indices:new Map(table?.headers.map((header,i)=>[header,i])), samples:new Map()});
+        }
+        const {table,indices,samples} = this.columnMeta.get(tableName);
+        if(samples.has(col)) return samples.get(col);
+        const idx = indices.get(col);
+        if(idx == null) return { type: 'empty', sample: '-' };
         let sample = table.columnSamples?.[idx]?.value ?? '';
         for(let i = 0; i < Math.min(table.rows.length, 1000); i++) {
             const v = table.rows[i][idx];
@@ -210,30 +213,26 @@ const JoinEditor = {
         const sText = sample === '' ? '-' : String(sample);
         const short = sText.length > 20 ? `${sText.slice(0, 20)}…` : sText;
         const res = { type, sample: short };
-        this.metaCache[key] = res;
+        samples.set(col,res);
         return res;
     },
     getTableData(name) {
-        const source = this.getSource(name);
-        const raw = source.ref?.kind === 'view' ? null : TableRegistry.getRaw().find(t => t.name === name &&
-            (!source.ref?.cardIds || source.ref.cardIds.length === 1 && source.ref.cardIds[0] === Store.getDocument()?.id));
-        if(raw) return raw;
-        const pooled = TableRegistry.getAvailableRawTables().find(t => t.name === name);
-        if(pooled) return {...pooled,remote:true};
-        const view = Store.getViews().find(v => source.ref?.id ? v.id === source.ref.id : v.view === (source.name || name));
-        if(view) {
-            if(this.viewSamples.has(name)) return this.viewSamples.get(name);
-            const table = {headers:this.getSource(name).headers,rows:[],isView:true};
-            if(!TableRegistry.isBackground()) {
-                try {
-                    const sample = TableRegistry.getJoinStats(view,{samples:true})?.sample;
-                    if(sample) table.rows = Joiner.projectSample(sample,view.select).rows.map(row => row.cells);
-                } catch { /* The live preview reports unavailable or oversized sources. */ }
-            }
-            this.viewSamples.set(name,table);
-            return table;
+        const entry = this.sources?.get(name);
+        if(!entry || entry.error) return null;
+        if(entry.ref.kind === 'table') {
+            const {table,cardIds} = entry.ref;
+            const active = cardIds?.length === 1 && cardIds[0] === Store.getDocument()?.id;
+            return (active && TableRegistry.getTable(table)) || entry.source;
         }
-        return null;
+        const view = entry.source;
+        const table = {headers:entry.headers,rows:[],isView:true};
+        if(!TableRegistry.isBackground()) {
+            try {
+                const sample = TableRegistry.getJoinStats(view,{samples:true})?.sample;
+                if(sample) table.rows = Joiner.projectSample(sample,view.select).rows.map(row => row.cells);
+            } catch { /* The live preview reports unavailable or oversized sources. */ }
+        }
+        return table;
     },
 
     /* ── Column list rendering ── */
@@ -832,12 +831,14 @@ const JoinEditor = {
     getCurrentConfig() {
         const left = this.getSource($('jeLeftTable').value);
         const right = this.getSource($('jeRightTable').value);
+        const leftRef = this.state.sourceRefs.left || left.ref;
+        const rightRef = this.state.sourceRefs.right || right.ref;
         return {
             view: $('jeName').value.trim(),
             left: left.name || $('jeLeftTable').value,
             right: right.name || $('jeRightTable').value,
-            ...(left.ref ? {leftRef:left.ref} : {}),
-            ...(right.ref ? {rightRef:right.ref} : {}),
+            ...(leftRef ? {leftRef} : {}),
+            ...(rightRef ? {rightRef} : {}),
             type: $('jeType').value,
             on: this.buildOnString(this.state.rels),
             select: this.buildSelectString()
@@ -982,29 +983,49 @@ const JoinEditor = {
         if($('jeConfirmImpact').checked) payload.disableViews = [...new Set([...disableViews,...impact.map(item=>item.name)])];
         return {payload,impact,plan:payload.disableViews === disableViews ? proposed : Store.planViewUpsert(payload)};
     },
-    scheduleBudgetCheck(context,active,rows) {
-        const plan = context?.plan;
-        const key = plan && active && rows != null ? JSON.stringify([
-            Store.revision,this._statsRequest?.key,context.payload.view.type,this.state.order.length,plan.enabledViews
-        ]) : '';
-        if(key === this.budgetCheckKey) return;
-        this.budgetCheckKey = key;
-        clearTimeout(this.budgetTimer);
-        this.budgetAbort?.abort();
-        this.budgetAbort = null;
+    cancelBudgetCheck() {
+        const check = this.budgetCheck;
+        this.budgetCheck = null;
+        clearTimeout(check?.timer);
+        check?.controller?.abort();
         $('jeBudgetNotice').hidden = true;
-        if(!key || $('joinModal').classList.contains('hidden')) return;
-        this.budgetTimer = setTimeout(async () => {
-            const controller = new AbortController();
-            this.budgetAbort = controller;
-            try {
-                await TableRegistry.checkViewBudget(plan.enabledViews,plan.views,{view:context.payload.view.view,rows},controller.signal);
-            } catch(error) {
-                if(this.budgetCheckKey !== key || controller.signal.aborted) return;
-                $('jeBudgetMessage').textContent = error.message;
-                $('jeBudgetNotice').hidden = false;
-            }
-        },180);
+    },
+    prepareBudgetCheck(context,active,rows,retryFailed=false) {
+        const {plan,payload} = context || {};
+        // Saving adds timestamps, which do not affect the proposed query.
+        const {createdAt,updatedAt,...view} = payload?.view || {};
+        const key = plan && active && rows != null ? JSON.stringify([
+            Store.revision,this._statsRequest?.key,rows,payload.index,view,payload.rawNames,plan.enabledViews
+        ]) : '';
+        const previous = this.budgetCheck;
+        if(previous?.key === key && !(retryFailed && previous.failed)) return previous;
+        if(previous) this.cancelBudgetCheck();
+        if(!key) return null;
+        this.budgetCheck = {key,plan,view:view.view,rows};
+        return this.budgetCheck;
+    },
+    runBudgetCheck(check) {
+        if(check.promise) return check.promise;
+        clearTimeout(check.timer);
+        const controller = new AbortController();
+        check.controller = controller;
+        check.promise = Promise.resolve().then(() => {
+            if(controller.signal.aborted) return;
+            return TableRegistry.checkViewBudget(check.plan.enabledViews,check.plan.views,{view:check.view,rows:check.rows},controller.signal);
+        });
+        check.promise.catch(error => {
+            check.failed = true;
+            if(this.budgetCheck !== check || controller.signal.aborted) return;
+            $('jeBudgetMessage').textContent = error.message;
+            $('jeBudgetNotice').hidden = false;
+        });
+        return check.promise;
+    },
+    scheduleBudgetCheck(context,active,rows) {
+        if($('joinModal').classList.contains('hidden')) return;
+        const previous = this.budgetCheck;
+        const check = this.prepareBudgetCheck(context,active,rows);
+        if(check && check !== previous) check.timer = setTimeout(() => this.runBudgetCheck(check),180);
     },
     renderBudgetChoices() {
         const box = $('jeBudgetViewList');
@@ -1287,6 +1308,7 @@ const JoinEditor = {
         }
         if(this.state.autoPreset === 'enrich') this.state.autoPreset = '';
         this.keyUndo = null;
+        delete this.state.sourceRefs[side === 'l' ? 'left' : 'right'];
         if(side === 'l') this.state.prevLeft = next; else this.state.prevRight = next;
         const name = $('jeName');
         if(this.state.contextual && $('jeLeftTable').value && $('jeRightTable').value &&
@@ -1352,9 +1374,9 @@ const JoinEditor = {
     openFrom(source, fromView) {
         const sources = TableRegistry.getJoinSources();
         const selected = sources.find(item=>item.name===source && item.ref.kind===(fromView ? 'view' : 'table'));
-        if(sources.length > 1 && selected) this.open(-1,selected.value,fromView);
+        if(sources.length > 1 && selected) this.open(-1,selected.value,fromView,sources);
     },
-    open(editIdx = -1, source = '', fromView = false) {
+    open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources()) {
         const p = $('joinModal'); p.classList.remove('hidden');
         this.state.contextual = !!source;
         this.state.continuedSource = fromView ? source : '';
@@ -1363,10 +1385,7 @@ const JoinEditor = {
         this.resetInspection();
         this.keyUndo = null;
         this.budgetDisabled = new Set();
-        this.budgetCheckKey = '';
-        clearTimeout(this.budgetTimer);
-        this.budgetAbort?.abort();
-        $('jeBudgetNotice').hidden = true;
+        this.cancelBudgetCheck();
         $('jeSameNames').hidden = true;
         $('jeDiagnosticKind').value = '';
         $('jeConfirmImpact').checked = false;
@@ -1383,8 +1402,8 @@ const JoinEditor = {
         document.body.classList.add('modal-open');
         this.state.editIdx = editIdx;
         this.renderBudgetChoices();
-        this.metaCache = {};
-        this.viewSamples = new Map();
+        this.columnMeta.clear();
+        this.state.sourceRefs = {};
         this.state.selectedOrderIdx = -1;
         const v = editIdx > -1 ? Store.getViews()[editIdx] : { view:'', left:'', right:'', type:'inner', on:'', select:'' };
 
@@ -1394,7 +1413,6 @@ const JoinEditor = {
         $('jeType').value = source ? 'left' : v.type;
         $('jeEnabled').checked = editIdx < 0 || Store.getEnabledViews().includes(v.view);
 
-        const sources = TableRegistry.getJoinSources();
         this.sources = new Map(sources.map(item=>[item.value,item]));
         const available = sources.filter(item=>!item.error);
         this.renderSourceOptions({
@@ -1438,13 +1456,13 @@ const JoinEditor = {
             if(!confirm('有未保存修改，确定关闭？')) return;
         }
         this.resetInspection();
-        clearTimeout(this.budgetTimer);
-        this.budgetAbort?.abort();
-        this.budgetCheckKey = '';
+        this.cancelBudgetCheck();
         this._saveRequest = null;
         $('joinModal').classList.add('hidden');
         this._suggestionRequest?.abort();
         this._suggestionRequest = null;
+        this.columnMeta.clear();
+        this.sources = null;
         if(this.repairDraft) {
             this.restoreRepairDraft();
             return;
@@ -1477,7 +1495,8 @@ const JoinEditor = {
             return;
         }
         if(blocked) return;
-        const {payload,plan,impact} = this.planCurrentView(nv);
+        const context = this.planCurrentView(nv);
+        const {payload,plan,impact} = context;
         if(!plan) return;
         if(impact.some(item=>Store.getEnabledViews().includes(item.name)) && !$('jeConfirmImpact').checked) return;
         // A disabled source still contributes when one of its downstream views is enabled.
@@ -1486,25 +1505,22 @@ const JoinEditor = {
             this._saveRequest = request;
             this._saveError = null;
             this.updateSaveState();
+            const budget = this.prepareBudgetCheck(context,active,stats.outRows,true);
             try {
-                await TableRegistry.checkViewBudget(plan.enabledViews,plan.views,{view:nv.view,rows:stats.outRows});
+                await this.runBudgetCheck(budget);
                 if(this._saveRequest !== request) return;
                 const current = this.getCurrentConfig();
-                if(Object.keys(config).some(key => config[key] !== current[key]) || enabled !== $('jeEnabled').checked) {
-                    this._saveError = '视图配置已修改，请重新保存。';
-                    return;
-                }
                 if(Store.revision !== stats.revision) {
                     this._saveError = '工程数据已更新，请核对结果规模后再次保存。';
                     this.updateAll();
                     return;
                 }
-            } catch(error) {
-                if(this._saveRequest === request) {
-                    this._saveError = error.message;
-                    $('jeBudgetMessage').textContent = error.message;
-                    $('jeBudgetNotice').hidden = false;
+                if(this.budgetCheck !== budget || Object.keys(config).some(key => config[key] !== current[key]) || enabled !== $('jeEnabled').checked) {
+                    this._saveError = '视图配置已修改，请重新保存。';
+                    return;
                 }
+            } catch(error) {
+                if(this._saveRequest === request) this._saveError = error.message;
                 return;
             } finally {
                 if(this._saveRequest === request) { this._saveRequest = null; this.updateSaveState(); }

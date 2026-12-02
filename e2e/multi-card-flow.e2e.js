@@ -173,6 +173,79 @@ test('场景4：view 引用完整性——隐藏来源卡标记不可用、恢�
   await expect(page.locator('#viewsTrigger .view-unavailable')).toHaveCount(0);
 });
 
+test('已保存的 JOIN 复用新卡拼接的数据，编辑后仍保留原来源',async({page,context})=>{
+  test.setTimeout(120000);
+  await grant(context);await page.goto('/index.html');await prepare(page);
+  const data='id,name\n1,甲\n2,乙';
+  const labels='id,label\n1,标签一\n2,标签二';
+  await paste(page,data);await parse(page);
+  await page.locator('#addCardBtn').click();
+  await paste(page,labels);await parse(page);
+
+  const editor=page.locator('#joinModal');
+  const viewName=editor.getByLabel('视图名称');
+  const leftSource=editor.getByLabel('左表',{exact:true});
+  const rightSource=editor.getByLabel('右表',{exact:true});
+  const cells=name=>page.getByRole('table',{name:`JOIN:${name} 列表头预览`}).locator('tbody td');
+  const expected=['甲','标签一','乙','标签二'];
+  const unavailable=page.locator('#viewsTrigger .view-unavailable');
+  await page.locator('#sidebarConfigTabBtn').click();
+  await page.locator('#newJoinBtn').click();
+  await viewName.fill('Reusable');
+  await leftSource.selectOption('CSV Table 1');
+  await rightSource.selectOption('CSV Table 1 (数据段 2)');
+  await editor.getByLabel('条件 1 左表字段').selectOption('id');
+  await editor.getByLabel('条件 1 右表字段').selectOption('id');
+  await editor.locator('#jeLList input[value="name"]').check();
+  await editor.locator('#jeRList input[value="label"]').check();
+  await editor.locator('#jeSave').click();
+  await expect(editor).toBeHidden();
+  await expect(cells('Reusable')).toHaveText(expected);
+
+  await page.locator('#sidebarDataTabBtn').click();
+  await page.locator('#addCardBtn').click();
+  await paste(page,data);await parse(page);
+  await expect(cells('Reusable')).toHaveText([...expected,...expected]);
+  await expect(unavailable).toHaveCount(0);
+  await page.keyboard.press('Control+s');
+  expect(await page.evaluate(() => OTA.require('store').Store.waitForSave())).toBe(true);
+  await page.reload();
+  await expect(page.locator('#rawInput')).toHaveValue(data);
+  await parse(page);
+  await expect(cells('Reusable')).toHaveText([...expected,...expected]);
+
+  await page.locator('#sidebarConfigTabBtn').click();
+  await page.locator('#manageViewsBtn').click();
+  await page.locator('#jeEdit_0').click();
+  await expect(leftSource).toHaveValue('CSV Table 1');
+  await expect(rightSource).toHaveValue('CSV Table 1 (数据段 2)');
+  await viewName.fill('Renamed');
+  await editor.locator('#jeSave').click();
+  await expect(editor).toBeHidden();
+  await expect(cells('Renamed')).toHaveText([...expected,...expected]);
+
+  await page.locator('#sidebarDataTabBtn').click();
+  const original=cardList(page).first().locator('[data-card-act="visible"]');
+  const additional=cardList(page).nth(2).locator('[data-card-act="visible"]');
+  await additional.click();
+  await expect(cells('Renamed')).toHaveText(expected);
+  await additional.click();
+  await expect(cells('Renamed')).toHaveText([...expected,...expected]);
+  await original.click();
+  await expect(unavailable).toContainText('Renamed · 不可用');
+  await expect(cells('Renamed')).toHaveCount(0);
+  await page.locator('#sidebarConfigTabBtn').click();
+  await page.locator('#manageViewsBtn').click();
+  await page.locator('#jeEdit_0').click();
+  await expect(editor.locator('#jeWarn')).toContainText('请恢复来源或选择替代表');
+  await expect(editor.locator('#jeSave')).toBeDisabled();
+  await leftSource.selectOption('CSV Table 1');
+  await expect(editor.getByLabel('条件 1 左表字段')).toHaveValue('id');
+  await editor.locator('#jeSave').click();
+  await expect(editor).toBeHidden();
+  await expect(cells('Renamed')).toHaveText(expected);
+});
+
 test('场景5：粘贴落选中卡 + 新增卡片流',async({page,context})=>{
   test.setTimeout(120000);
   await grant(context);await page.goto('/index.html');await prepare(page);

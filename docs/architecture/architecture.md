@@ -141,7 +141,7 @@ TableRegistry owns session-only card parse summaries (`recordParse` / `getCardSu
 
 ### JOIN activation and project references (2026-11-27)
 
-The designer and enable selector call TableRegistry for activation checks. QueryService counts selected source cells and enabled view outputs before filtering, using Joiner statistics in the active Window or Worker context. The designer reuses its current row count for the same draft. Joiner checks intermediate results before expanding match groups.
+The designer and enable selector call TableRegistry for activation checks. QueryService counts selected source cells and enabled view outputs before filtering, using Joiner statistics in the active Window or Worker context. The designer reuses its current row count for the same draft and shares a pending or successful budget check with Save when the draft, workspace revision, and enabled selection match. Joiner checks intermediate results before expanding match groups.
 
 For draft repair, `TableRegistry.describeSource` returns the headers of a raw table or the schema and dependency diagnostic from `Joiner.describeView`. The designer keeps saved field references when that schema is unavailable. It uses the same output-token parser as the JOIN engine to check that a chosen field can be represented in the saved definition.
 
@@ -153,7 +153,7 @@ TableRegistry routes a draft's equality-key inspection to Joiner in the active q
 
 ### JOIN source identity and result integrity (2026-11-30)
 
-**Decision.** Schema 22 accepts optional `id`, `leftRef`, and `rightRef` fields on JOIN definitions. A saved reference to a derived view carries its project-local ID. A saved raw reference carries the original table name and the participating card IDs. Card order and display labels may change without rebinding that reference. A changed pool membership requires an explicit source selection. Store remaps card IDs when importing a workspace or duplicating a project. Portable view and configuration JSON carry source kinds and names for reuse across projects.
+**Decision.** Schema 22 accepts optional `id`, `leftRef`, and `rightRef` fields on JOIN definitions. A saved reference to a derived view carries its project-local ID. A saved raw reference carries the original table name and the participating card IDs. The resolver prefers an exact match, then accepts a single same-table pool containing every bound card. This lets a saved view include rows from newly added cards whose table names and ordered headers match under the table-pool rules. The designer retains the saved card IDs when other view settings change. Replacing a bound card or resolving an ambiguous source requires an explicit source selection. Store remaps card IDs when importing a workspace or duplicating a project. Portable view and configuration JSON carry source kinds and names for reuse across projects.
 
 Legacy definitions without references resolve an unambiguous name through the existing project catalog. A same-name collision makes such a reference unavailable until the user selects the source again. The first save with a typed derived reference assigns an ID to a legacy target if needed. This extends the accepted schema-22 shape and keeps earlier schema fixtures readable.
 

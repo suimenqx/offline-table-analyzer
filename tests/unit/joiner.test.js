@@ -137,6 +137,25 @@ describe('Dependency cycle detection', () => {
     assert.equal(Joiner.run(raw,bound,[{...upstream,id:'new'}]),null);
   });
 
+  it('keeps a bound raw source when matching cards join its pool', () => {
+    const left = {...basic[0],name:'L (Card 1)',joinSource:{table:'L',cardIds:['original']}};
+    const extra = {...basic[0],rows:[['2','added']],joinSource:{table:'L',cardIds:['new']}};
+    const merged = {...left,name:'L',rows:[...extra.rows,...left.rows],joinSource:{table:'L',cardIds:['new','original']}};
+    const bound = {...cfg(),left:left.name,leftRef:{kind:'table',table:'L',cardIds:['original']}};
+    const right = basic[1];
+
+    assert.deepEqual(Joiner.getHeaders([merged,right],bound),['id','value','name']);
+    assert.equal(Joiner.stats([merged,right],bound).outRows,3);
+    assert.deepEqual(Joiner.run([merged,right],bound).rows[0],['2','added','two']);
+    assert.equal(Joiner.run([extra,right],bound),null);
+    assert.equal(Joiner.run([left,right],bound).rows.length,2);
+
+    const secondMatch = {...merged,name:'another',joinSource:{table:'L',cardIds:['original','other']}};
+    assert.match(Joiner.describeSource([merged,secondMatch],[],bound.left,bound.leftRef).error,/多个同名/);
+    assert.equal(Joiner.run([left,merged,right],bound).rows.length,2);
+    assert.equal(Joiner.run([merged,right],{...bound,leftRef:{...bound.leftRef,cardIds:['original','original']}}),null);
+  });
+
   it('detects simple cycles', () => {
     const cycle = Joiner.hasDependencyCycle(
       { view: 'A', left: 'B', right: 'L' },
