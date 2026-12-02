@@ -158,7 +158,7 @@ describe('QueryService — shared result contract', () => {
     const rows = [
       ['blank',''], ['bad grouping','1,2'], ['above ten','1.00000000000000001e1'], ['ten','10'],
       ['grouped',' 1,000.25 '], ['negative two','-2'], ['bad suffix','3 ms'], ['negative ten','-10'],
-      ['zero','0'], ['tiny negative','-1e-400'], ['same value','+10.00'], ['hex text','0x10'],
+      ['zero','0'], ['tiny negative','-1e-400'], ['same value','+10.00'], ['malformed hex','0x1G'],
     ];
     const rawTables = [{name:'T',headers:['label','value'],rows}];
     const input = direction => ({rawTables,ui:{pageSize:2,tableSorts:{T:{field:'value',direction,type:'number'}}}});
@@ -168,6 +168,20 @@ describe('QueryService — shared result contract', () => {
     const preview = direction => QueryService.getExportTables(input(direction),'preview')[0].rows;
     assert.deepEqual(preview('asc'),[7,5,9,8,3,10,2,4,1,6,11,0].map(i=>rows[i]));
     assert.deepEqual(preview('desc'),[4,2,3,10,8,9,5,7,1,6,11,0].map(i=>rows[i]));
+  });
+
+  it('sorts signed hexadecimal integers with decimals, preserving exact values and source text', () => {
+    const rows = [
+      ['0x20000000000001'], ['  '], ['0x'], ['16'], [' +0Xf '], ['0x0010'], ['FACE'],
+      ['-0XA'], ['-0x0'], ['15.5'], ['9007199254740992'], ['-9.5'], ['0x20000000000000'], ['0x1G'],
+    ];
+    const rawTables = [{name:'T',headers:['value'],rows}];
+    const input = direction => ({rawTables,ui:{tableSorts:{T:{field:'value',direction,type:'number'}}}});
+    const page = QueryService.getPagePreview(input('asc')).tables[0].res;
+    assert.equal(page.invalidSortValues,3);
+    assert.deepEqual(page.rows.map(row=>row._sourceRow),[7,11,8,4,9,3,5,10,12,0,2,6,13,1]);
+    assert.deepEqual(QueryService.getExportTables(input('desc'),'preview')[0].rows,
+      [0,10,12,3,5,9,4,8,11,7,2,6,13,1].map(i=>rows[i]));
   });
 
   it('switches between explicit text collation and automatic ordering on the same field', () => {

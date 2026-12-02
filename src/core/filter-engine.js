@@ -118,12 +118,15 @@ function columnTests(headers, filters) {
 }
 
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+const hexadecimal = /^([+-]?)(0x[0-9a-f]+)$/i;
 const formattedNumber = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/;
 const naturalOrder = new Intl.Collator('zh-CN',{numeric:true});
 const textOrder = new Intl.Collator('zh-CN',{numeric:false});
 
 function numericSortKey(value) {
     if(decimal.test(value)) return value;
+    const hex = hexadecimal.exec(value);
+    if(hex) return hex[1] + BigInt(hex[2]).toString();
     const match = formattedNumber.exec(value);
     if(!match) return null;
     // Leave room to add the coefficient's length without rounding the exponent.
