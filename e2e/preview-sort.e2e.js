@@ -43,17 +43,28 @@ test('sort from the keyboard, filter and copy the sorted preview in both orienta
   const other = previewCard(page, 'Other');
   const field = scores.getByRole('combobox', { name:'排序字段' });
   const direction = scores.getByRole('combobox', { name:'排序方向' });
+  const type = scores.getByRole('combobox', { name:'排序类型' });
   const ids = scores.locator('tbody tr td:first-child');
   await expect(field).toHaveValue('');
   await expect(direction).toBeDisabled();
+  await expect(type).toBeDisabled();
 
   await field.press('End');
   await expect(field).toHaveValue('Score');
   await expect(direction).toHaveValue('asc');
+  await expect(type).toHaveValue('auto');
   await expect(ids).toHaveText(['drop one', 'keep two A', 'keep two B', 'keep ten', 'keep blank']);
   await expect(field).toBeFocused();
   await expect(other.getByRole('combobox', { name:'排序字段' })).toHaveValue('');
   await expect(other.locator('tbody tr td:first-child')).toHaveText(['other one', 'other zero']);
+
+  await type.press('End');
+  await expect(type).toHaveValue('text');
+  await expect(ids).toHaveText(['drop one', 'keep ten', 'keep two A', 'keep two B', 'keep blank']);
+  await expect(type).toBeFocused();
+  await type.press('Home');
+  await expect(type).toHaveValue('auto');
+  await expect(ids).toHaveText(['drop one', 'keep two A', 'keep two B', 'keep ten', 'keep blank']);
 
   await filterColumn(page, scores, 'Id', 'keep');
   await expect(ids).toHaveText(['keep two A', 'keep two B', 'keep ten', 'keep blank']);
@@ -73,6 +84,7 @@ test('sort from the keyboard, filter and copy the sorted preview in both orienta
   await field.selectOption('');
   await expect(transposedIds).toHaveText(['keep blank', 'keep ten', 'keep two A', 'keep two B']);
   await expect(direction).toBeDisabled();
+  await expect(type).toBeDisabled();
   await expect(page.locator('#rawInput')).toHaveValue(source);
 
   await field.selectOption('Score');
@@ -90,6 +102,8 @@ for (const background of [false, true]) {
     const source = JSON.stringify({ Items:[
       ...positives.map(Score => ({ Id:`record-${Score}`, Score, Status:'keep' })),
       { Id:'late minimum', Score:1, Status:'keep' },
+      { Id:'grouped score', Score:'1,000', Status:'keep' },
+      { Id:'invalid score', Score:'0x-invalid', Status:'keep' },
       { Id:'excluded', Score:0, Status:'drop' },
     ] });
     await parseSource(page, source);
@@ -106,13 +120,22 @@ for (const background of [false, true]) {
     const prev = card.getByRole('button', { name:'上一页', exact:true });
     const field = card.getByRole('combobox', { name:'排序字段' });
     const direction = card.getByRole('combobox', { name:'排序方向' });
+    const type = card.getByRole('combobox', { name:'排序类型' });
     await filterColumn(page, card, 'Status', 'keep');
     await next.click();
-    await expect(ids).toHaveText(['record-102', 'record-103', 'late minimum']);
+    await expect(ids).toHaveText(['record-102', 'record-103', 'late minimum', 'grouped score', 'invalid score']);
     await expect(field).toHaveValue('');
     await field.selectOption('Score');
     await expect(prev).toBeDisabled();
+    await expect(ids.first()).toHaveText('invalid score');
+    await next.click();
+    await expect(prev).toBeEnabled();
+    await type.selectOption('number');
+    await expect(field).toHaveValue('Score');
+    await expect(direction).toHaveValue('asc');
+    await expect(prev).toBeDisabled();
     await expect(ids.first()).toHaveText('late minimum');
+    await expect(card.getByText(/无法转换为数值/)).toBeVisible();
 
     const score = card.locator('tbody tr').first().locator('td').nth(1);
     await score.dblclick();
@@ -120,24 +143,26 @@ for (const background of [false, true]) {
     await score.locator('textarea').press('Enter');
     await expect(ids.first()).toHaveText('record-2');
     await next.click();
-    await expect(ids).toHaveText(['record-102', 'record-103', 'late minimum']);
-    await expect(card.locator('tbody tr').last().locator('td').nth(1)).toHaveText('110');
+    await expect(ids).toHaveText(['record-102', 'record-103', 'late minimum', 'grouped score', 'invalid score']);
+    await expect(card.locator('tbody tr').nth(2).locator('td').nth(1)).toHaveText('110');
 
     await direction.selectOption('desc');
     await expect(prev).toBeDisabled();
-    await expect(ids.first()).toHaveText('late minimum');
+    await expect(ids.first()).toHaveText('grouped score');
+    await expect(ids.nth(1)).toHaveText('late minimum');
+    await expect(type).toHaveValue('number');
     const pending = page.waitForEvent('download');
     await page.locator('#exportPrevBtn').click();
     const rows = await readSheet(await (await pending).path(), 'Items');
     expect(rows[0]).toEqual(['Id', 'Score', 'Status']);
-    expect(rows.slice(1).map(row => row[1])).toEqual([110, ...positives.toReversed()]);
+    expect(rows.slice(1).map(row => row[1])).toEqual(['1,000', 110, ...positives.toReversed(), '0x-invalid']);
 
     for (const button of ['#exportRawBtn', '#exportFullBtn']) {
       if (button === '#exportRawBtn') await page.locator('#workspaceTools summary').click();
       const pending = page.waitForEvent('download');
       await page.locator(button).click();
       const rows = await readSheet(await (await pending).path(), 'Items');
-      expect(rows.slice(1).map(row => row[1])).toEqual([...positives, 110, 0]);
+      expect(rows.slice(1).map(row => row[1])).toEqual([...positives, 110, '1,000', '0x-invalid', 0]);
     }
     await expect(page.locator('#rawInput')).toHaveValue(source);
   });

@@ -231,7 +231,7 @@ const QueryService = {
             const visible = (!single || table.name === active) && !ui.collapsedTables?.[table.name];
             return {tIdx, table:TableUtils.describeTable(table), res:{
                 headers:index.headers.slice(), rows:visible ? index.readRows(offset, offset + size) : [],
-                page, pageCount, totalRows:index.totalRows, offset, paged:true}};
+                page, pageCount, totalRows:index.totalRows, invalidSortValues:index.invalidSortValues, offset, paged:true}};
         })};
     },
 

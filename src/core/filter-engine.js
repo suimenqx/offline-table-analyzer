@@ -118,53 +118,74 @@ function columnTests(headers, filters) {
 }
 
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
-const textOrder = new Intl.Collator('zh-CN',{numeric:true});
+const formattedNumber = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/;
+const naturalOrder = new Intl.Collator('zh-CN',{numeric:true});
+const textOrder = new Intl.Collator('zh-CN',{numeric:false});
+
+function numericSortKey(value) {
+    if(decimal.test(value)) return value;
+    const match = formattedNumber.exec(value);
+    if(!match) return null;
+    // Leave room to add the coefficient's length without rounding the exponent.
+    if(Math.abs(Number(match[1] ?? 0)) > Number.MAX_SAFE_INTEGER - value.length) return null;
+    return value.replaceAll(',','');
+}
 
 function decimalParts(value) {
-    const [whole, fraction=''] = value.replace(/^[+-]/, '').split('.');
-    const integer = whole.replace(/^0+/, '');
-    let end = fraction.length;
-    while(end && fraction[end - 1] === '0') end--;
-    const fractional = fraction.slice(0,end);
-    return {integer, fractional, sign:integer || fractional ? (value.startsWith('-') ? -1 : 1) : 0};
+    const [coefficient, power='0'] = value.split(/[eE]/);
+    const [whole, fraction=''] = coefficient.replace(/^[+-]/, '').split('.');
+    const digits = whole + fraction;
+    const first = digits.search(/[1-9]/);
+    if(first < 0) return {sign:0,magnitude:0,digits:''};
+    let end = digits.length;
+    while(digits[end - 1] === '0') end--;
+    return {
+        sign:value.startsWith('-') ? -1 : 1,
+        magnitude:Number(power) + whole.length - first,
+        digits:digits.slice(first,end),
+    };
 }
 
 function compareExactDecimals(a, b) {
     const left = decimalParts(a), right = decimalParts(b);
     if(left.sign !== right.sign) return left.sign - right.sign;
-    const compare = (x, y) => x < y ? -1 : x > y ? 1 : 0;
-    const magnitude = left.integer.length - right.integer.length || compare(left.integer, right.integer)
-        || compare(left.fractional, right.fractional);
-    return left.sign * magnitude;
+    const order = left.magnitude - right.magnitude || (left.digits < right.digits ? -1 : left.digits > right.digits ? 1 : 0);
+    return left.sign * order;
 }
 
-function sortPositions(rows, matches, column, direction) {
+function sortPositions(rows, matches, column, {direction,type}) {
     const count = matches?.length ?? rows.length;
-    if(count < 2) return matches;
     // Keep sort keys proportional to the filtered result, even for a sparse match set.
     const positions = new Uint32Array(count);
     const keys = new Array(count);
-    let numeric = true;
+    let invalidSortValues = 0;
+    let numeric = type !== 'text';
     for(let i=0; i<count; i++) {
         const row = rows[matches ? matches[i] : i];
         const value = String(row[column] ?? '').trim();
         positions[i] = i;
-        keys[i] = value;
-        if(numeric && value && !decimal.test(value)) numeric = false;
+        if(type === 'number') {
+            keys[i] = value ? numericSortKey(value) : '';
+            if(keys[i] === null) invalidSortValues++;
+        } else {
+            keys[i] = value;
+            if(numeric && value && !decimal.test(value)) numeric = false;
+        }
     }
     const numbers = numeric ? Float64Array.from(keys, Number) : null;
+    const collator = type === 'text' ? textOrder : naturalOrder;
     const sign = direction === 'desc' ? -1 : 1;
     positions.sort((i, j) => {
         const a = keys[i], b = keys[j];
         if(a === b) return 0;
-        if(!a) return 1;
-        if(!b) return -1;
+        if(a === '' || b === '') return a === '' ? 1 : -1;
+        if(a === null || b === null) return a === null ? 1 : -1;
         // Fall back on exact text parts when IEEE 754 rounds distinct decimals to the same value.
-        const order = numbers ? numbers[i] - numbers[j] || compareExactDecimals(a, b) : textOrder.compare(a, b);
+        const order = numbers ? numbers[i] - numbers[j] || compareExactDecimals(a, b) : collator.compare(a, b);
         return sign * order;
     });
     if(matches) for(let i=0; i<count; i++) positions[i] = matches[positions[i]];
-    return positions;
+    return {positions,invalidSortValues};
 }
 
 const FilterEngine = {
@@ -224,7 +245,8 @@ const FilterEngine = {
         }
         const sort = ui.tableSorts?.[table.name];
         const column = sort && (sort.direction === 'asc' || sort.direction === 'desc') ? table.headers.indexOf(sort.field) : -1;
-        const positions = column >= 0 ? sortPositions(table.rows, matches, column, sort.direction) : matches;
+        const {positions,invalidSortValues=0} = column >= 0
+            ? sortPositions(table.rows, matches, column, sort) : {positions:matches};
         const totalRows = positions ? positions.length : table.rows.length;
         const sourceIndex = i => positions ? positions[i] : i;
         const project = i => {
@@ -232,7 +254,7 @@ const FilterEngine = {
             return allColumns && row.length === indexes.length ? row.slice() : indexes.map(col => row[col]);
         };
         return {
-            headers, totalRows,
+            headers, totalRows, invalidSortValues,
             readRows(start=0, end=totalRows) {
                 const rows = [];
                 for (let i = start; i < Math.min(end, totalRows); i++) {

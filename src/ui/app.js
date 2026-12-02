@@ -1506,6 +1506,11 @@ validflag Time      Level   Message                 Code
             }
             const rowTag = createEl('span', 'meta-tag'); rowTag.textContent = `Row: ${TableUtils.rowCount(t)}`; meta.appendChild(rowTag);
             const showTag = createEl('span', 'meta-tag'); showTag.textContent = `Show: ${res.totalRows ?? res.rows.length}`; meta.appendChild(showTag);
+            if(!isCollapsed && res.invalidSortValues) {
+                const warning = createEl('span', 'meta-tag table-sort-warning');
+                warning.textContent = `${res.invalidSortValues.toLocaleString('zh-CN')} 个值无法转换为数值，已置底`;
+                meta.appendChild(warning);
+            }
             if(singleTableView) {
                 const modeTag = createEl('span', 'meta-tag');
                 modeTag.textContent = `单表查看 · 共 ${combined.length} 表`;
@@ -1554,9 +1559,9 @@ validflag Time      Level   Message                 Code
                 }
             }
             if(!isCollapsed && t.headers.length) {
-                tableActions.appendChild(TableBuilder.buildSortControls(t,ui.tableSorts[t.name],(field,direction) => {
+                tableActions.appendChild(TableBuilder.buildSortControls(t,ui.tableSorts[t.name],sort => {
                     if(Store.getDocument() !== doc || doc.sourceRevision !== sourceRevision) return;
-                    dispatch('preview:tableSort',{table:t.name,field,direction});
+                    dispatch('preview:tableSort',{table:t.name,...sort});
                 }));
             }
             this.appendPreviewModeToggle(tableActions, t.name, mode);

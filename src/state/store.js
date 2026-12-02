@@ -1440,13 +1440,15 @@ const Store = {
             }
             case 'preview:tableSort': {
                 const doc = this.getDocument();
-                const {table, field, direction} = payload || {};
+                const {table, field, direction, type='auto'} = payload || {};
                 if(!doc || typeof table !== 'string' || !table || typeof field !== 'string') return false;
                 if(field && direction !== 'asc' && direction !== 'desc') return false;
+                if(field && !['auto','number','text'].includes(type)) return false;
                 const sorts = previewSorts.get(doc) || new Map();
                 const current = sorts.get(table);
-                if(field ? current?.field === field && current.direction === direction : !current) return false;
-                if(field) sorts.set(table,Object.freeze({field,direction}));
+                const unchanged = current?.field === field && current.direction === direction && current.type === type;
+                if(field ? unchanged : !current) return false;
+                if(field) sorts.set(table,Object.freeze({field,direction,type}));
                 else sorts.delete(table);
                 previewSorts.set(doc,sorts);
                 if(Object.hasOwn(doc.ui.tablePages,table) && doc.ui.tablePages[table] !== 1) {

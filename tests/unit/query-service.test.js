@@ -153,6 +153,31 @@ describe('QueryService — shared result contract', () => {
     assert.deepEqual(preview('name'),['2','10','item2','item10','']);
     assert.deepEqual(preview('missing'),['item10','10','item2','2','']);
   });
+
+  it('sorts mixed values by explicit numeric keys, reports failed conversions and preserves cell text', () => {
+    const rows = [
+      ['blank',''], ['bad grouping','1,2'], ['above ten','1.00000000000000001e1'], ['ten','10'],
+      ['grouped',' 1,000.25 '], ['negative two','-2'], ['bad suffix','3 ms'], ['negative ten','-10'],
+      ['zero','0'], ['tiny negative','-1e-400'], ['same value','+10.00'], ['hex text','0x10'],
+    ];
+    const rawTables = [{name:'T',headers:['label','value'],rows}];
+    const input = direction => ({rawTables,ui:{pageSize:2,tableSorts:{T:{field:'value',direction,type:'number'}}}});
+    const page = QueryService.getPagePreview(input('asc')).tables[0].res;
+    assert.equal(page.invalidSortValues,3);
+    assert.deepEqual(page.rows.map(row=>row._sourceRow),[7,5]);
+    const preview = direction => QueryService.getExportTables(input(direction),'preview')[0].rows;
+    assert.deepEqual(preview('asc'),[7,5,9,8,3,10,2,4,1,6,11,0].map(i=>rows[i]));
+    assert.deepEqual(preview('desc'),[4,2,3,10,8,9,5,7,1,6,11,0].map(i=>rows[i]));
+  });
+
+  it('switches between explicit text collation and automatic ordering on the same field', () => {
+    const rawTables = [{name:'T',headers:['value'],rows:[['2'],['10'],['1'],[' ']]}];
+    const preview = type => QueryService.getPagePreview({rawTables,ui:{tableSorts:{T:{field:'value',direction:'asc',type}}}})
+      .tables[0].res.rows.map(row=>row.d[0]);
+    assert.deepEqual(preview('auto'),['1','2','10',' ']);
+    assert.deepEqual(preview('text'),['1','10','2',' ']);
+    assert.deepEqual(preview('auto'),['1','2','10',' ']);
+  });
   it('reuses the full query across pagination and invalidates corrections', () => {
     const rawTables=[{name:'T',headers:['id'],rows:[['001']]}];
     const first=QueryService.getPreview({rawTables,ui:{tablePages:{T:1}},stateRevision:1,queryRevision:1});

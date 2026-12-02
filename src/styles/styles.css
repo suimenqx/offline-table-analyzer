@@ -251,11 +251,12 @@
         .meta-tag { background: rgba(15, 23, 42, 0.04); padding: 4px 8px; border-radius: 999px; font-size: 11px; color: var(--text-mid); }
         .table-meta-actions { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
         .table-sort, .table-sort label { display: inline-flex; align-items: center; gap: 4px; }
-        .table-sort { max-width: 100%; }
+        .table-sort { max-width: 100%; flex-wrap: wrap; }
         .table-sort label { min-width: 0; white-space: nowrap; }
         .table-sort select { width: auto; height: 28px; padding: 0 5px; font-size: 11px; }
         .table-sort [data-preview-sort="field"] { min-width: 0; max-width: 10rem; text-overflow: ellipsis; }
         .table-sort select:disabled { opacity: 0.55; }
+        .table-sort-warning { color: color-mix(in srgb, var(--text-strong) 70%, var(--warning)); }
         .table-join-action { white-space: nowrap; }
         .join-scope { margin:6px 0 10px; font-size:12px; }
         #jeKeySearch { margin:10px 0 5px; }

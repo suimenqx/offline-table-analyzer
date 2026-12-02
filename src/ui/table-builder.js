@@ -22,20 +22,26 @@ const TableBuilder = {
             return select;
         };
         const field = addSelect('field','排序字段',[['','原始顺序'],...table.headers.map(header => [header,header])]);
+        const type = addSelect('type','排序类型',[['auto','自动'],['number','数值'],['text','文本']]);
+        type.title = '排序类型';
         const direction = addSelect('direction','排序方向',[['asc','升序'],['desc','降序']]);
         field.value = table.headers.includes(sort?.field) ? sort.field : '';
+        type.value = field.value ? sort.type ?? 'auto' : 'auto';
         direction.value = field.value ? sort.direction : 'asc';
-        direction.disabled = !field.value;
+        type.disabled = direction.disabled = !field.value;
+        const apply = () => onSortChange({field:field.value,direction:direction.value,type:type.value});
         field.onchange = () => {
+            type.value = 'auto';
             direction.value = 'asc';
-            direction.disabled = !field.value;
-            onSortChange(field.value,direction.value);
+            type.disabled = direction.disabled = !field.value;
+            apply();
         };
-        direction.onchange = () => onSortChange(field.value,direction.value);
+        type.onchange = direction.onchange = apply;
         const label = createEl('label');
         label.textContent = '排序';
         label.appendChild(field);
         controls.appendChild(label);
+        controls.appendChild(type);
         controls.appendChild(direction);
         return controls;
     },

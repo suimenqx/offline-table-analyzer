@@ -54,7 +54,7 @@ it('keeps preview sorts per card in memory and resets pagination only for the ch
   Store.transition('preview:tablePage',{table:'T',page:3});
   Store.transition('preview:tablePage',{table:'U',page:5});
   assert.equal(Store.transition('preview:tableSort',command),true);
-  assert.deepEqual(Store.getActiveUI().tableSorts.T,{field:'value',direction:'asc'});
+  assert.deepEqual(Store.getActiveUI().tableSorts.T,{field:'value',direction:'asc',type:'auto'});
   assert.deepEqual(Store.getActiveUI().tablePages,{T:1,U:5});
   assert.equal(Store.serializeState().docs.find(doc=>doc.id==='b').ui.tableSorts,undefined);
 
@@ -75,6 +75,18 @@ it('keeps preview sorts per card in memory and resets pagination only for the ch
   Store.transition('document:replaceUI',{ui:{tableSorts:{T:command}}});
   assert.equal(Store.getActiveUI().tableSorts?.T,undefined);
   assert.equal(Store.serializeState().docs.find(doc=>doc.id==='b').ui.tableSorts,undefined);
+});
+
+it('updates a sort type independently of the field and direction', () => {
+  const command = {table:'T',field:'value',direction:'desc'};
+  Store.transition('preview:tableSort',command);
+  Store.transition('preview:tablePage',{table:'T',page:3});
+  assert.equal(Store.transition('preview:tableSort',{...command,type:'number'}),true);
+  assert.equal(Store.getActiveUI().tablePages.T,1);
+  assert.deepEqual(Store.getActiveUI().tableSorts.T,{field:'value',direction:'desc',type:'number'});
+  assert.equal(Store.transition('preview:tableSort',{...command,type:'number'}),false);
+  assert.equal(Store.transition('preview:tableSort',{...command,type:'unsupported'}),false);
+  assert.equal(Store.getActiveUI().tableSorts.T.type,'number');
 });
 
 it('restores pinned JOIN references across schema 22 imports and project copies', () => {
@@ -105,7 +117,7 @@ describe('Store — 工程/卡片 renaming', () => {
     Store.transition('rule:set',{table:'JOIN:Base',field:'filter',value:'id=42'});
     const second = Store.transition('card:create',{});
     Store.transition('ui:set',{key:'columnFilters',value:{'JOIN:Base':{id:'42'}}});
-    Store.transition('preview:tableSort',{table:'JOIN:Base',field:'id',direction:'desc'});
+    Store.transition('preview:tableSort',{table:'JOIN:Base',field:'id',direction:'desc',type:'number'});
     const rev = Store.viewRevision;
     assert.deepEqual(Store.getDependentViews(['Base']), ['Middle','End']);
     assert.deepEqual(Store.getDependentViews(['Base'], ['Base']), []);
@@ -120,7 +132,7 @@ describe('Store — 工程/卡片 renaming', () => {
     assert.equal(Store.getCard('b').ui.previewTable, 'JOIN:Renamed');
     assert.equal(Store.getCard('b').ui.rules['JOIN:Renamed'].filter, 'id=42');
     assert.deepEqual(Store.getCard(second.id).ui.columnFilters, {'JOIN:Renamed':{id:'42'}});
-    assert.deepEqual(Store.getActiveUI().tableSorts, {'JOIN:Renamed':{field:'id',direction:'desc'}});
+    assert.deepEqual(Store.getActiveUI().tableSorts, {'JOIN:Renamed':{field:'id',direction:'desc',type:'number'}});
     assert.equal(Store.transition('view:upsert',{index:0,view:{...base,view:'End'}}), false);
     assert.deepEqual(Store.getDependentViews(['Renamed','Middle']), ['End']);
     assert.equal(Store.transition('view:removeMany',{indexes:[0,0,-1]}), 1);
