@@ -13,7 +13,7 @@
 <body>
 
 <div id="tooltip" role="tooltip"></div>
-<div id="toast" role="status" aria-live="polite" aria-atomic="true">Ready</div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <div class="app-shell">
     <!-- Sidebar -->
@@ -223,13 +223,15 @@
     <!-- Main Content -->
     <main class="main-content" aria-label="表格分析工作区">
         <nav class="top-nav" aria-label="分析页签和导出操作">
-            <div class="doc-tabs" id="tabsContainer" role="tablist" aria-label="分析页签"></div>
-            <div class="workspace-actions">
+            <div class="workspace-projects">
+                <div class="doc-tabs" id="tabsContainer" role="tablist" aria-label="分析页签"></div>
                 <button class="sm tonal" id="addTabBtn" type="button" title="新建分析页签（Ctrl/⌘ + N）">新建页签</button>
-                <span class="action-divider" aria-hidden="true"></span>
+                <button class="icon-btn sm" id="themeBtn" type="button" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
+                <button class="icon-btn sm" id="helpBtn" type="button" title="帮助与快捷键" aria-label="帮助与快捷键">?</button>
+            </div>
+            <div class="workspace-actions">
                 <button class="icon-btn sm optional-action" id="undoEditBtn" type="button" title="撤销单元格编辑" disabled aria-label="撤销单元格编辑">↶</button>
                 <button class="icon-btn sm optional-action" id="redoEditBtn" type="button" title="重做单元格编辑" disabled aria-label="重做单元格编辑">↷</button>
-                <button class="icon-btn sm" id="themeBtn" type="button" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
                 <div class="copy-preferences">
                     <button class="copy-settings-trigger" id="copySettingsBtn" type="button" aria-haspopup="dialog" aria-controls="copySettingsPopover" aria-expanded="false" title="复制设置">
                         <svg class="copy-settings-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -270,28 +272,30 @@
                         包含表头<span class="switch-track" aria-hidden="true"></span>
                     </button>
                 </div>
-                <button class="sm export-secondary" id="exportFullBtn" type="button" title="自动解析当前原文并导出全量数据（遵循格式与导出设置）">全量 Excel</button>
-                <button class="primary sm" id="exportPrevBtn" type="button" title="导出当前筛选后的预览结果">导出预览</button>
-                <details class="tools-menu" data-menu id="workspaceTools">
-                    <summary>工作区 <span class="menu-chevron" aria-hidden="true"></span></summary>
-                    <div class="tools-popover" role="group" aria-label="工作区工具与设置">
-                        <button id="exportRawBtn" type="button" title="导出表池中的原始表，包含显示的卡片">原始 Excel</button>
-                        <hr>
-                        <button id="exportTabBtn" type="button">备份工作区</button>
-                        <button id="importTabBtn" type="button">恢复备份</button>
-                        <button id="exportConfigBtn" type="button">导出配置</button>
-                        <button id="importConfigBtn" type="button">导入配置</button>
-                        <hr>
-                        <label class="menu-setting" title="关闭后，原文只保留在当前页面；刷新后不会恢复，规则和界面偏好仍会保存。">
-                            <span>本地保存原文</span>
-                            <input type="checkbox" id="persistRawToggle" checked aria-describedby="persistRawHint">
-                        </label>
-                        <span class="visually-hidden" id="persistRawHint">关闭后原文仅保留在当前页面，刷新后不会恢复。此设置作用于整个工作区。</span>
-                    </div>
-                </details>
+                <div class="workspace-exports">
+                    <button class="sm export-secondary" id="exportFullBtn" type="button" title="自动解析当前原文并导出全量数据（遵循格式与导出设置）">全量 Excel</button>
+                    <button class="primary sm" id="exportPrevBtn" type="button" title="导出当前筛选后的预览结果">导出预览</button>
+                    <details class="tools-menu" data-menu id="workspaceTools">
+                        <summary>工作区 <span class="menu-chevron" aria-hidden="true"></span></summary>
+                        <div class="tools-popover" role="group" aria-label="工作区工具与设置">
+                            <button id="exportRawBtn" type="button" title="导出表池中的原始表，包含显示的卡片">原始 Excel</button>
+                            <button id="exportFullCompactBtn" type="button" title="导出全量数据，遵循导出选项">全量 Excel</button>
+                            <hr>
+                            <button id="exportTabBtn" type="button">备份工作区</button>
+                            <button id="importTabBtn" type="button">恢复备份</button>
+                            <button id="exportConfigBtn" type="button">导出配置</button>
+                            <button id="importConfigBtn" type="button">导入配置</button>
+                            <hr>
+                            <label class="menu-setting" title="关闭后，原文只保留在当前页面；刷新后不会恢复，规则和界面偏好仍会保存。">
+                                <span>本地保存原文</span>
+                                <input type="checkbox" id="persistRawToggle" checked aria-describedby="persistRawHint">
+                            </label>
+                            <span class="visually-hidden" id="persistRawHint">关闭后原文仅保留在当前页面，刷新后不会恢复。此设置作用于整个工作区。</span>
+                        </div>
+                    </details>
+                </div>
                 <input type="file" id="fileInputTab" class="hidden" accept=".json,application/json">
                 <input type="file" id="fileInputConfig" class="hidden" accept=".json,application/json">
-                <button class="icon-btn sm" id="helpBtn" type="button" title="帮助与快捷键" aria-label="帮助与快捷键">?</button>
             </div>
         </nav>
         <div class="workspace-subbar">
@@ -299,22 +303,24 @@
                 <strong id="workspaceTitle">未解析</strong>
                 <span id="datasetSummary">所有处理均在本地浏览器完成</span>
             </div>
-            <div class="workspace-state" id="analysisState" role="status" aria-live="polite">等待解析</div>
-            <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
+            <div class="visually-hidden" id="analysisState" role="status" aria-live="polite">等待解析</div>
             <div class="subbar-actions">
                 <div class="preview-table-picker" id="previewTablePicker">
                     <label for="previewTableSelect" class="muted">查看表</label>
                     <select id="previewTableSelect" class="compact-select" title="大数据模式下选择要查看的表"></select>
                 </div>
-                <label for="pageSizeSelect" class="muted" style="margin:0;font-size:11px;">每页</label>
-                <select id="pageSizeSelect" class="compact-select" title="每张表最多渲染的行数">
-                    <option value="50">50 行</option>
-                    <option value="100" selected>100 行</option>
-                    <option value="250">250 行</option>
-                    <option value="500">500 行</option>
-                </select>
+                <div class="subbar-page-size">
+                    <label for="pageSizeSelect">每页</label>
+                    <select id="pageSizeSelect" class="compact-select" title="每张表最多渲染的行数">
+                        <option value="50">50 行</option>
+                        <option value="100" selected>100 行</option>
+                        <option value="250">250 行</option>
+                        <option value="500">500 行</option>
+                    </select>
+                </div>
                 <button class="sm text-button" id="toggleSidebarMobileBtn" type="button">数据与规则</button>
             </div>
+            <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
         </div>
         <div class="join-warning" id="joinWarning" role="status" hidden></div>
         <div class="preview-area" id="previewArea" aria-live="polite"></div>
@@ -389,13 +395,16 @@
 </div>
 <div id="filterPopover" class="filter-popover hidden" role="dialog" aria-labelledby="fpTitle">
     <div class="fp-header">
-        <span id="fpTitle"></span>
-        <button id="fpClose" aria-label="关闭">×</button>
+        <div class="fp-heading">
+            <strong>列筛选</strong>
+            <span id="fpTitle"></span>
+        </div>
+        <button class="icon-btn sm" id="fpClose" type="button" aria-label="关闭">×</button>
     </div>
     <input id="fpInput" aria-label="列筛选条件" placeholder="包含文本或 /正则/，忽略大小写" autocomplete="off">
     <div class="fp-actions">
-        <button class="sm" id="fpClear">清除</button>
-        <button class="primary sm" id="fpApply">应用</button>
+        <button class="sm" id="fpClear" type="button">清除</button>
+        <button class="primary sm" id="fpApply" type="button">应用</button>
     </div>
 </div>
 

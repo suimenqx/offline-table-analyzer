@@ -45,6 +45,7 @@ test('enrich the current table, inspect coverage and continue through a third ta
   await editor.getByRole('button',{name:'采用 customer_id = customer_id',exact:true}).click();
   const stats = editor.locator('#jePreview');
   await expect(stats).toContainText('3/4');
+  await expect(editor.locator('#jeRetry')).toBeHidden();
   await expect(stats).toContainText('2 条左表记录匹配多条右表记录');
   const sample = editor.getByRole('table',{name:'JOIN 结果样例'});
   await expect(sample.getByText('Ada').first()).toBeVisible();

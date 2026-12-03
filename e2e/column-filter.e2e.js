@@ -62,3 +62,37 @@ test('keep the filter actions on screen for low row headers and respect IME comp
   await input.press('Escape');
   await expect(header).toBeFocused();
 });
+
+test('keep filterable headers in view while scrolling in either orientation', async ({ page }) => {
+  await page.setViewportSize({ width:1100, height:600 });
+  const field = 'ShipmentTrackingReference'.repeat(3);
+  const rows = Array.from({length:50}, (_, index) => ({ [field]:`Shipment-${index}`, Status:'Ready' }));
+  await page.locator('#rawInput').fill(JSON.stringify({ Inventory:rows }));
+  await page.locator('#parseBtn').click();
+  const card = page.locator('.table-container').filter({ has:page.getByText('Inventory', { exact:true }) });
+  const scroll = card.locator('.table-scroll');
+  const header = card.locator(`[data-filter-column="${field}"]`);
+  const offset = edge => header.evaluate((element, axis) => Math.abs(element.getBoundingClientRect()[axis]
+    - element.closest('.table-scroll').getBoundingClientRect()[axis]), edge);
+
+  await scroll.evaluate(element => { element.scrollTop = 200; });
+  expect(await scroll.evaluate(element => element.scrollTop)).toBe(200);
+  await expect.poll(() => offset('top')).toBeLessThanOrEqual(1);
+  await header.press('Enter');
+  const popover = page.getByRole('dialog', { name:`Inventory.${field}` });
+  await expect(popover).toBeVisible();
+  const close = popover.getByRole('button', { name:'关闭' });
+  await expect(popover.locator('#fpTitle')).toHaveAttribute('title', `Inventory.${field}`);
+  const bounds = await popover.boundingBox();
+  const closeBounds = await close.boundingBox();
+  expect(closeBounds.x + closeBounds.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  await close.click();
+  await expect(header).toBeFocused();
+
+  await card.getByRole('button', { name:'行表头' }).click();
+  await scroll.evaluate(element => { element.scrollLeft = 400; });
+  expect(await scroll.evaluate(element => element.scrollLeft)).toBe(400);
+  await expect.poll(() => offset('left')).toBeLessThanOrEqual(1);
+  await header.hover();
+  await expect.poll(() => offset('left')).toBeLessThanOrEqual(1);
+});

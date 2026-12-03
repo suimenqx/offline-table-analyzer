@@ -143,8 +143,10 @@ const ExportController = {
         const rawBtn = $('exportRawBtn');
         if (rawBtn) rawBtn.onclick = () => ExportController.exportExcel('raw');
 
-        const fullBtn = $('exportFullBtn');
-        if (fullBtn) fullBtn.onclick = () => ExportController.exportExcel('full');
+        for(const id of ['exportFullBtn', 'exportFullCompactBtn']) {
+            const button = $(id);
+            if(button) button.onclick = () => ExportController.exportExcel('full');
+        }
 
         const prevBtn = $('exportPrevBtn');
         if (prevBtn) prevBtn.onclick = () => ExportController.exportExcel('preview');

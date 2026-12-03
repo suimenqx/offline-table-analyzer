@@ -81,6 +81,49 @@ test('paste, parse, filter, join, copy, and export the offline release', async (
   expect(unexpectedRequests).toEqual([]);
 });
 
+test('keeps project tabs and workspace actions usable at constrained widths', async ({ page }) => {
+  await page.setViewportSize({ width:1067, height:720 });
+  await page.goto('/index.html');
+  const tabs = page.locator('#tabsContainer');
+  const tab = tabs.getByRole('tab', { selected:true });
+  const close = tab.getByRole('button', { name:'关闭 Analysis 1' });
+  const tabListRight = await tabs.evaluate(element => element.getBoundingClientRect().right);
+  for (const control of [tab, close]) {
+    const right = await control.evaluate(element => element.getBoundingClientRect().right);
+    expect.soft(right).toBeLessThanOrEqual(tabListRight + 1);
+  }
+
+  await page.locator('#autoParseToggle').uncheck();
+  const tables = Object.fromEntries(Array.from({ length:8 }, (_, index) =>
+    [`Table_${index}`, [{ id:index, name:`Item ${index}` }]]));
+  await page.locator('#rawInput').fill(JSON.stringify(tables));
+  await page.locator('#parseBtn').click();
+  await expect(page.locator('#previewTableSelect')).toBeVisible();
+  await page.locator('#sidebarToggle').click();
+  await page.setViewportSize({ width:390, height:744 });
+
+  for (const id of ['previewTableSelect', 'pageSizeSelect', 'toggleSidebarMobileBtn', 'exportPrevBtn']) {
+    const control = page.locator(`#${id}`);
+    await expect(control).toBeVisible();
+    const fits = await control.evaluate(element => {
+      const { left, right } = element.getBoundingClientRect();
+      return left >= 0 && right <= window.innerWidth;
+    });
+    expect.soft(fits, `${id} fits the viewport`).toBe(true);
+  }
+
+  const workspace = page.locator('#workspaceTools');
+  await workspace.locator('summary').click();
+  const fullExport = workspace.getByRole('button', { name:'全量 Excel', exact:true });
+  await expect(fullExport).toBeVisible();
+  const downloadWait = page.waitForEvent('download');
+  await fullExport.click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+  const sheets = await readExcelFile(await fs.readFile(await download.path()));
+  expect(sheets).toHaveLength(8);
+});
+
 test('toggle clipboard headers directly from the toolbar for the current selection', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/index.html');

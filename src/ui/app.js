@@ -398,8 +398,8 @@ const App = {
             + Object.values(ui.columnFilters || {}).reduce((sum, columns) => sum + Object.values(columns || {}).filter(value => String(value || '').trim()).length, 0);
         const joins = Array.isArray(Store.getEnabledViews()) ? Store.getEnabledViews().length : 0;
         const edits = Object.values(ui.cellEdits || {}).reduce((sum, rows) => sum + Object.values(rows || {}).reduce((rowSum, cols) => rowSum + Object.keys(cols || {}).length, 0), 0);
-        el.textContent = `过滤 ${filterCount} · JOIN ${joins} · 修订 ${edits} · 状态 #${Store.revision}`;
-        el.title = '状态 revision 用于识别查询结果是否需要重新计算';
+        const status = `过滤 ${filterCount} · JOIN ${joins} · 修订 ${edits}`;
+        if(el.textContent !== status) el.textContent = status;
     },
 
     renderActiveFilterChips() {
@@ -413,7 +413,14 @@ const App = {
             button.type = 'button';
             button.className = 'filter-chip';
             button.title = `移除 ${label}`;
-            button.textContent = `${label} ×`;
+            button.setAttribute('aria-label', button.title);
+            const caption = createEl('span', 'filter-chip-label');
+            caption.textContent = label;
+            const remove = createEl('span', 'filter-chip-remove');
+            remove.textContent = '×';
+            remove.setAttribute('aria-hidden', 'true');
+            button.appendChild(caption);
+            button.appendChild(remove);
             button.onclick = clear;
             container.appendChild(button);
         };
@@ -987,7 +994,7 @@ validflag Time      Level   Message                 Code
         CellEditController.reset();
         SourceController.displayText(d?.raw || '');
         // 没有选中卡片时保留空状态，禁止编辑/解析旧内容；新增与备份恢复仍可用。
-        for(const id of ['rawInput','parseBtn','clearBtn','importSourceBtn','sourceFileInput','formatSelect','headerModeSelect','autoParseToggle','exportSourceBtn','exportRawBtn','exportFullBtn','exportPrevBtn','sampleLink','sampleBtn','globalFilter','hlInput','filterInput','focusColsInput','targetTableSelect','selectColsBtn','checkHl','checkOnlyHl','checkExpSelected','expColSelect','pageSizeSelect']) {
+        for(const id of ['rawInput','parseBtn','clearBtn','importSourceBtn','sourceFileInput','formatSelect','headerModeSelect','autoParseToggle','exportSourceBtn','exportRawBtn','exportFullBtn','exportFullCompactBtn','exportPrevBtn','sampleLink','sampleBtn','globalFilter','hlInput','filterInput','focusColsInput','targetTableSelect','selectColsBtn','checkHl','checkOnlyHl','checkExpSelected','expColSelect','pageSizeSelect']) {
             const control = $(id);
             if(control) control.disabled = !d;
         }
@@ -1437,8 +1444,8 @@ validflag Time      Level   Message                 Code
             if(confirmation) return;
             div.innerHTML = `<div class="empty">
                 <div class="empty-visual" aria-hidden="true">${'<span></span>'.repeat(9)}</div>
-                <div style="font-weight:800; color:var(--text-strong);">把杂乱数据变成可分析表格</div>
-                <div class="muted">在左侧粘贴、拖放或选择文件，然后点击“解析数据”</div>
+                <div class="preview-empty-title">导入数据开始分析</div>
+                <div class="preview-empty-hint">在「数据源」中粘贴原文或导入文件。点击「解析」可立即预览。</div>
                 <button class="tonal" type="button" onclick="document.getElementById('sampleLink').click()">加载示例数据</button>
             </div>`; 
             return; 

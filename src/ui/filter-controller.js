@@ -97,6 +97,7 @@ const FilterController = {
         const prev = ((doc.ui.columnFilters && doc.ui.columnFilters[tableName] && doc.ui.columnFilters[tableName][colName]) || '').toString();
         input.value = prev;
         title.textContent = `${tableName}.${colName}`;
+        title.title = title.textContent;
 
         FilterController.open = true;
         FilterController.table = tableName;
