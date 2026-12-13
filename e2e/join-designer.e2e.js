@@ -551,10 +551,12 @@ test('apply a suggested key and an output preset, then preview actual rows befor
   const choice = page.locator('#modalContent .checkbox-row').filter({hasText:'Enriched'});
   await expect(choice).toContainText('LEFT');
   await expect(choice).toContainText('validflag = validflag 且 CustomerID = ID');
+  const originalResult = await saved.elementHandle();
   await page.locator('#saveMod').click();
   const result = page.locator('.table-meta').filter({hasText:'JOIN:Enriched'});
   await result.getByRole('button',{name:'编辑条件'}).press('Enter');
   await expect(editor.getByLabel('条件 1 左表字段')).toBeFocused();
+  expect(await originalResult.evaluate(table=>table.isConnected)).toBe(true);
   await expect(editor.getByLabel('条件 2 右表字段')).toHaveValue('ID');
   await expect(editor.locator('#jeName')).toHaveValue('Enriched');
   await editor.getByRole('button',{name:'删除条件 1'}).click();

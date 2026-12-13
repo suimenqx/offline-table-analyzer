@@ -29,6 +29,7 @@ const ExportController = {
         finally {this._exporting=false;notify(false);}
     },
     exportExcel(mode, scope={}) {
+        if(mode !== 'raw' && this.confirmDraft && !this.confirmDraft()) return;
         let source;
         const validate=()=>source.validate();
         return this.runExport('正在准备导出数据…',async updateLabel=>{
@@ -59,6 +60,7 @@ const ExportController = {
         return Exporter.toJson(payload,prefix);
     },
     backupWorkspace() {
+        if(this.confirmDraft && !this.confirmDraft()) return;
         if(Store.restoring)return Toast.show('正在恢复原文，请在恢复完成后备份',true);
         const partial=Store.loadFailed;
         if(partial && !confirm('本地工作区未能完整读取。仍要导出只包含当前内存内容的部分备份吗？'))return;
@@ -79,7 +81,8 @@ const ExportController = {
     /**
      * Bind export buttons. Called once from App.init().
      */
-    init({prepareSource,onUnavailable}={}) {
+    init({prepareSource,onUnavailable,confirmDraft}={}) {
+        this.confirmDraft=confirmDraft;
         // App supplies source preparation; export never reaches into App state.
         this._prepareSource=prepareSource;
         this._onUnavailable=onUnavailable;
@@ -178,7 +181,7 @@ const ExportController = {
 
         // Config export/import
         const exportCfgBtn = $('exportConfigBtn');
-        if (exportCfgBtn) exportCfgBtn.onclick = () => Exporter.toJson({
+        if (exportCfgBtn) exportCfgBtn.onclick = () => (!this.confirmDraft || this.confirmDraft()) && Exporter.toJson({
             kind: 'table-tool-config',
             globalViews: Store.getViews().map(view=>Store.portableView(view)),
             docs: Store.state.docs.map(d => ({ id: d.id, title: d.title, ui: d.ui }))

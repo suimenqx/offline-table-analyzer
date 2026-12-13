@@ -271,7 +271,7 @@ const App = {
         FilterController.init();
         ModalController.init();
         TabController.init();
-        ExportController.init({prepareSource:()=>this.prepareExport(),
+        ExportController.init({confirmDraft:()=>JoinEditor.confirmExport(),prepareSource:()=>this.prepareExport(),
             onUnavailable:(views,exportRemaining)=>this.showJoinExportIssue(views,exportRemaining)});
 
         this.bindSidebar(); this.bindAccordions();
@@ -994,7 +994,7 @@ validflag Time      Level   Message                 Code
         // Keyboard shortcuts — delegated to KeyboardController
         KeyboardController.init(this);
         window.addEventListener('beforeunload',event=>{
-            if(Store.cleaning || (Store.getState().persistRaw!==false && (Store.saveTimer || Store.saving || Store.unsavedChanges))) {
+            if(JoinEditor.hasDraft() || Store.cleaning || (Store.getState().persistRaw!==false && (Store.saveTimer || Store.saving || Store.unsavedChanges))) {
                 event.preventDefault();event.returnValue='';
             }
         });
@@ -1202,7 +1202,7 @@ validflag Time      Level   Message                 Code
         const s = $('targetTableSelect');
         const old = s.value; s.innerHTML = '';
         TableRegistry.getRaw().forEach(t => s.add(new Option(t.name, t.name)));
-        Store.getViews().forEach(v => s.add(new Option(`JOIN:${v.view}`, `JOIN:${v.view}`)));
+        Store.getViews().filter(v=>!Store.isManagedStep(v)).forEach(v => s.add(new Option(`JOIN:${v.view}`, `JOIN:${v.view}`)));
         if(old && Array.from(s.options).some(o=>o.value===old)) s.value=old;
         else if(s.options.length>0) s.selectedIndex=0;
         this.syncRules();
@@ -1576,7 +1576,7 @@ validflag Time      Level   Message                 Code
             const mode = this.getTablePreviewMode(t.name);
             const joinSource = t.isView ? t.name.slice('JOIN:'.length) : t.name;
             if(joinSources.size > 1 && joinSources.has(joinSource)) {
-                const button = createEl('button', 'sm ghost');
+                const button = createEl('button', 'sm ghost table-join-action');
                 button.type = 'button';
                 button.textContent = t.isView ? '继续关联' : '关联其他表';
                 button.onclick = event => { event.stopPropagation(); JoinEditor.openFrom(joinSource,t.isView); };
@@ -1593,6 +1593,7 @@ validflag Time      Level   Message                 Code
                     const button = createEl('button','sm ghost');
                     button.type = 'button';
                     button.textContent = label;
+                    if(label === '＋ 添加字段' || label === '编辑条件') button.classList.add('table-join-action');
                     if(label === '＋ 添加字段') button.setAttribute('aria-label','添加字段');
                     if(label === '导出此结果') button.title = '仅导出此视图的全部筛选行与显示列';
                     button.onclick = event => {event.stopPropagation();perform();};
@@ -1710,7 +1711,7 @@ validflag Time      Level   Message                 Code
 
     modTables() { ModalController.showTableSelector(TableRegistry.getRaw().map(t => t.name), Store.getActiveUI().displayTables); },
     modViews() {
-        const views = Store.getViews();
+        const views = Store.getViews().filter(v=>!Store.isManagedStep(v));
         if(views.length) ModalController.showViewSelector(views, Store.getEnabledViews());
         else JoinEditor.open();
     },

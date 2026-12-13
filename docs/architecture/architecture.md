@@ -334,6 +334,12 @@ QueryService keeps at most two indexed queries in each execution context and inc
 
 Each single-source Worker preview identifies its owning card, source revision, parser settings and original table name. The descriptor marks concatenated tables read-only. Edit, undo and redo address the same source through Store. The Worker retains the parse outcome alongside each resident dataset and validates the participating list before Excel generation. The download also validates the project source list against the current workspace. A DOM-parsed card in a multi-card project supplies its normalized result to the Worker on demand. See the [multi-card decision](multi-card-workspace.md).
 
+### Decision — multi-source JOIN drafts
+
+JoinEditor keeps a per-project, memory-only history of selections and accepted configurations. TableRegistry passes pending steps to the existing inspection and suggestion paths in the window and Worker. Each additional source consumes the preceding binary JOIN as a managed view. Its projection carries representable fields, including unused keys, under the usual intermediate size limits. Field origins are reconstructed from the ordered projections and source references. This keeps the same Joiner semantics for preview, saved queries and Excel.
+
+Store plans and commits the result and its steps together through `view:upsert`. The optional schema 22 view flag `joinStep: true` controls visibility and lifecycle only. Ordinary views and enabled results retain their dependencies. Removing or replacing a result prunes unreferenced steps. Portable exports include managed dependencies in dependency order and drop workspace-specific identifiers. Older workspaces need no synthesized steps. Readers without the flag can still evaluate the ordinary binary definitions and may display the intermediate views.
+
 Joiner validates every clause of a compound relationship against the current headers. An invalid relationship makes the view and its dependents unavailable. App shows the missing column from the shared schema check, and QueryService rejects full and preview exports that include the affected view.
 
 ## 8. Testing architecture

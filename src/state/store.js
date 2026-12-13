@@ -118,6 +118,12 @@ function migrateWorkspacePayload(payload) {
         version = Number(next.schemaVersion);
     }
     next.schemaVersion = WORKSPACE_SCHEMA_VERSION;
+    // Legacy definitions have no joinStep flag. Ignore unrecognised flag values.
+    if(Array.isArray(next.projects)) for(const project of next.projects) {
+        if(Array.isArray(project?.views)) for(const v of project.views) {
+            if(v && typeof v === 'object' && v.joinStep !== true && Object.hasOwn(v,'joinStep')) delete v.joinStep;
+        }
+    }
     // Released 21.x–22.1.0 builders interpreted $$ in source as replacement
     // syntax; their overlays use the literal table name instead of $ + name.
     if(next.cellEditKeyEncoding!=='dollar-v1' && /^(?:21\.|22\.0\.|22\.1\.0$)/.test(next.appVersion || '')) {
@@ -221,6 +227,34 @@ const Store = {
         const project = this.getActiveProject();
         return (project && project.views) || [];
     },
+    // Schema 22 readers already understand these as ordinary, disabled JOINs.
+    isManagedStep(view) { return view?.joinStep === true; },
+    withJoinSteps(roots, views=this.getViews()) {
+        const byName = new Map(views.map(v=>[v.view,v]));
+        const byId = new Map(views.filter(v=>v.id).map(v=>[v.id,v]));
+        const seen = new Set(), ordered = [];
+        const visit = view => {
+            if(!view || seen.has(view)) return;
+            seen.add(view);
+            for(const side of ['left','right']) {
+                const ref = view[side+'Ref'];
+                if(ref?.kind === 'table') continue;
+                const source = ref?.id ? byId.get(ref.id) : byName.get(view[side]);
+                if(this.isManagedStep(source)) visit(source);
+            }
+            ordered.push(view);
+        };
+        roots.forEach(visit);
+        return ordered;
+    },
+    portableViews(roots) {
+        return this.withJoinSteps(roots).map(view => this.portableView(view));
+    },
+    pruneSteps(views, enabled) {
+        const roots = views.filter(v=>!this.isManagedStep(v) || enabled.includes(v.view));
+        const keep = new Set(this.withJoinSteps(roots,views));
+        return views.filter(v=>keep.has(v));
+    },
     portableView(view) {
         const next = {...view};
         delete next.id;
@@ -259,7 +293,7 @@ const Store = {
         return queue.slice(roots);
     },
     // The designer validates exactly the definitions and enabled set the command will commit.
-    planViewUpsert({index, view, enabled, disableDependents=false, disableViews=[], rawNames=[]}) {
+    planViewUpsert({index, view, steps=[], enabled, disableDependents=false, disableViews=[], rawNames=[]}) {
         const current = this.getViews();
         const position = Number.isInteger(index) ? index : current.findIndex(v => v.view === view.view);
         const previous = current[position]?.view;
@@ -272,15 +306,22 @@ const Store = {
             return source === previous && (ref?.kind === 'view' || !rawNames.includes(previous)) ? view.view : source;
         };
         const views = current.slice();
+        const names = new Set([...current.map(v=>v.view),view.view,...rawNames]);
+        for(const step of steps) {
+            if(!this.isManagedStep(step) || !step.view || names.has(step.view) || !step.select || !step.on) return null;
+            names.add(step.view);
+        }
         const updated = {...view};
+        if(this.isManagedStep(current[position])) updated.joinStep = true;
         if(previousId) updated.id = previousId;
         else if((view.leftRef || view.rightRef) && !updated.id) updated.id = this.generateDocId();
         views[position >= 0 && position < views.length ? position : views.length] = updated;
+        views.push(...steps.map(step=>({...step})));
         if(renamed) views.forEach((item,i) => {
             const left = remap(item.left,item.leftRef), right = remap(item.right,item.rightRef);
             if(left !== item.left || right !== item.right) views[i] = {...item,left,right};
         });
-        const savedIndex = position >= 0 && position < current.length ? position : views.length - 1;
+        const savedIndex = position >= 0 && position < current.length ? position : current.length;
         const saved = views[savedIndex];
         for(const side of ['left','right']) {
             const key = `${side}Ref`;
@@ -299,7 +340,9 @@ const Store = {
         }
         if(enabled === true && !enabledViews.includes(view.view)) enabledViews.push(view.view);
         if(disableViews.length) enabledViews = enabledViews.filter(name=>!disableViews.includes(name));
-        return {views,enabledViews,previous};
+        const kept = steps.length || previous && !view.joinStep ? this.pruneSteps(views,enabledViews) : views;
+        if(steps.some(step=>!kept.some(v=>v.view===step.view))) return null;
+        return {views:kept,enabledViews,previous};
     },
     /** 组合后的活动卡片 UI：卡片自身 ui + 工程级 enabledViews（窗口路径与后台路径共用的组合点） */
     getActiveUI() {
@@ -1616,7 +1659,7 @@ const Store = {
                 const names = [...indexes].map(i => project.views[i].view);
                 const rawNames = payload.rawNames || [];
                 const inactive = new Set([...names,...this.getDependentViews(names,rawNames)]);
-                project.views = project.views.filter((_,i) => !indexes.has(i));
+                project.views = this.pruneSteps(project.views.filter((_,i) => !indexes.has(i)),project.enabledViews);
                 project.enabledViews = project.enabledViews.filter(name => !inactive.has(name));
                 for(const id of project.cardIds) for(const name of names) updateViewSettings(this.getCard(id), name, '', rawNames);
                 this.save();

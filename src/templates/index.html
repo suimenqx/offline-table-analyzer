@@ -325,14 +325,25 @@
             <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
         </div>
         <div class="join-warning" id="joinWarning" role="status" hidden></div>
+        <div id="draftRecovery" hidden role="status">
+            <span>当前工程有暂存的关联草稿。恢复原来的来源后可继续编辑。</span>
+            <button type="button" class="sm" id="retryDraft">恢复草稿</button>
+            <button type="button" class="sm text-button" id="discardDraft">丢弃</button>
+        </div>
         <section id="joinDraft" aria-label="关联草稿" hidden>
             <div class="draft-title">
                 <strong id="draftTitle">新建 JOIN 视图</strong>
                 <span id="draftHint" role="status"></span>
+                <span class="draft-badge">未保存</span>
+                <div class="draft-history" role="group" aria-label="关联编辑历史">
+                    <button class="sm" type="button" id="draftUndo" title="撤销（Ctrl / ⌘ + Z）">撤销</button>
+                    <button class="sm" type="button" id="draftRedo" title="重做（Ctrl / ⌘ + Shift + Z）">重做</button>
+                </div>
                 <button type="button" class="sm" id="draftSettings" hidden>关联设置</button>
                 <button type="button" class="primary sm" id="draftDone" hidden>完成</button>
                 <button class="sm text-button" id="cancelJoinDraft" type="button">取消新建</button>
             </div>
+            <div id="draftRelations" hidden></div>
             <div class="draft-columns" title="双击列名修改别名，拖动列头或用 Alt + 左右键调整顺序">
                 <table aria-label="已选输出字段"><thead><tr id="draftHeaders">
                     <th scope="col"><button id="draftAdd" class="sm tonal" type="button" aria-expanded="false" aria-controls="draftPicker" aria-label="选择字段">＋ 选择字段</button></th>
@@ -344,6 +355,7 @@
                     <select id="draftSource" aria-label="字段来源表"></select>
                     <input id="draftSearch" type="search" placeholder="搜索字段" aria-label="搜索来源字段" autocomplete="off">
                 </div>
+                <div id="draftFieldCount" role="status"></div>
                 <div id="draftFields" role="group" aria-label="可选字段"></div>
             </div>
         </section>
@@ -452,7 +464,7 @@
                 <section class="join-section">
                     <h3 id="jeQuestion"></h3>
                     <h3 id="jeSources" tabindex="-1">表与关联条件</h3>
-                    <p class="muted join-scope">按来源全量记录关联。预览筛选在关联之后应用。</p>
+                    <p class="muted join-scope">按来源全量记录关联，预览筛选在关联后生效。</p>
                     <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
                     <div class="join-table-pair">
                         <div class="join-source-l"><label for="jeLeftTable">左表</label><select id="jeLeftTable"></select></div>

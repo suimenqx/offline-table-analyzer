@@ -40,6 +40,7 @@ const ViewManager = {
         if (!v || !v.view || !v.left || !v.right) return null;
         return {
             view: v.view,
+            ...(v.joinStep === true ? {joinStep:true} : {}),
             left: v.left,
             right: v.right,
             ...(v.leftRef?.kind === 'table' || v.leftRef?.kind === 'view' ? {leftRef:{kind:v.leftRef.kind}} : {}),
@@ -66,10 +67,14 @@ const ViewManager = {
         else if (data.view && data.left) views = [data];
         if (!views.length) return alert('未识别到视图配置');
 
+        const renamed = new Map();
         let imported = 0;
         views.forEach(v => {
             const nv = this.normalizeView(v);
             if (!nv) return;
+            for(const side of ['left','right']) {
+                if(nv[side+'Ref']?.kind === 'view' && renamed.has(nv[side])) nv[side] = renamed.get(nv[side]);
+            }
             const idx = Store.getViews().findIndex(x => x.view === nv.view);
             if (idx > -1) {
                 if (confirm(`视图 "${nv.view}" 已存在，是否覆盖？\n确定=覆盖 | 取消=自动改名`)) {
@@ -77,6 +82,7 @@ const ViewManager = {
                     dispatch('view:upsert', { index:idx, view:nv });
                 } else {
                     nv.view = this.makeUniqueName(nv.view);
+                    renamed.set(v.view,nv.view);
                     dispatch('view:upsert', { view:nv });
                 }
             } else {
@@ -110,15 +116,16 @@ const ViewManager = {
 
         const getFieldCount = (select) => (select || '').split(',').filter(Boolean).length;
 
+        let showSteps = false;
         const renderList = (filterText = '') => {
             let filtered = vs.map((v, i) => ({ ...v, originalIndex: i }))
                 .filter(v => {
+                    if(Store.isManagedStep(v) && !showSteps) return false;
                     if (!filterText) return true;
                     const s = filterText.toLowerCase();
                     return v.view.toLowerCase().includes(s) ||
-                           v.left.toLowerCase().includes(s) ||
-                           v.right.toLowerCase().includes(s) ||
-                           (v.on || '').toLowerCase().includes(s);
+                           ModalController.viewSources(v).toLowerCase().includes(s) ||
+                           ModalController.viewConditions(v).toLowerCase().includes(s) || (v.on || '').toLowerCase().includes(s);
                 });
 
             if (sortBy === 'time') {
@@ -143,7 +150,7 @@ const ViewManager = {
                     <input type="checkbox" class="view-checkbox" data-index="${i}" aria-label="选择 ${escapeHtml(v.view)}">
                     <div class="view-item-info">
                         <strong>${escapeHtml(v.view)}</strong><span class="view-item-type">${joinLabel.toUpperCase()}</span>
-                        <small>${escapeHtml(v.left)} × ${escapeHtml(v.right)} · ${fieldCount} 列</small>
+                        <small>${escapeHtml(ModalController.viewSources(v,' × '))} · ${fieldCount} 列</small>
                         <small>${escapeHtml(ModalController.viewConditions(v))}${stamp ? ' · ' + stamp : ''}</small>
                     </div>
                     <div class="view-actions" id="jeActions_${i}">
@@ -166,6 +173,7 @@ const ViewManager = {
             <div class="view-library">
                 <div class="view-toolbar">
                     <input type="search" id="jeViewSearch" aria-label="搜索视图" placeholder="搜索名称、来源表或匹配字段">
+                    ${vs.some(v=>Store.isManagedStep(v)) ? '<label class="join-toggle"><input id="jeShowSteps" type="checkbox">显示关联步骤</label>' : ''}
                     <select id="jeViewSort" aria-label="排列视图"><option value="name">按名称</option><option value="time">最近修改</option></select>
                     <button class="primary" id="jeAddNew">新建视图</button>
                 </div>
@@ -199,6 +207,10 @@ const ViewManager = {
             };
         }
 
+        if($('jeShowSteps')) $('jeShowSteps').onchange = event => {
+            showSteps = event.target.checked;
+            searchInput.oninput();
+        };
         // Sort
         const sortSelect = $('jeViewSort');
         if (sortSelect) {
@@ -239,7 +251,7 @@ const ViewManager = {
                 const selectedCbs = document.querySelectorAll('.view-checkbox:checked');
                 if (selectedCbs.length === 0) return;
                 const selectedViews = Array.from(selectedCbs).map(cb => Store.getViews()[parseInt(cb.dataset.index)]);
-                Exporter.toJson({ kind: 'join-views', views: selectedViews.map(v=>Store.portableView(v)) }, `join_views_${Date.now()}`);
+                Exporter.toJson({ kind: 'join-views', views: Store.portableViews(selectedViews) }, `join_views_${Date.now()}`);
                 Toast.show(`已导出 ${selectedViews.length} 个视图`);
             };
         }
@@ -316,7 +328,10 @@ const ViewManager = {
                 self.modManageViews();
                 Toast.show('视图已复制');
             };
-            if (exportBtn) exportBtn.onclick = () => Exporter.toJson({ kind: 'join-view', view: Store.portableView(v) }, `join_${v.view}`);
+            if (exportBtn) exportBtn.onclick = () => {
+                const views = Store.portableViews([v]);
+                Exporter.toJson(views.length === 1 ? {kind:'join-view',view:views[0]} : {kind:'join-views',views}, `join_${v.view}`);
+            };
             if (delBtn) delBtn.onclick = () => {
                 const removal = self.prepareRemoval([i]);
                 $(`jeDelImpact_${i}`).textContent = removal.message;

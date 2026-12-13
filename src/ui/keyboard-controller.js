@@ -40,6 +40,11 @@ const KeyboardController = {
         const tag = document.activeElement && document.activeElement.tagName || '';
         const typing = /INPUT|TEXTAREA|SELECT/.test(tag);
 
+        if(mod && !typing && !e.altKey && ['z','y'].includes(e.key.toLowerCase()) &&
+            JoinEditor.travelDraft(e.shiftKey || e.key.toLowerCase() === 'y')) {
+            e.preventDefault();
+            return;
+        }
         // ── Workbench shortcuts ──
         if (mod && e.key.toLowerCase() === 'enter') { e.preventDefault(); app.run(); return; }
         if (mod && e.key.toLowerCase() === 'n')     { e.preventDefault(); app.createNewTab(e); return; }

@@ -202,14 +202,16 @@ const TableRegistry = {
         return { rawTables:this._raw, ui, globalViews:project.views || [], sources, visible, cardUis, cards,
             text:doc.raw, options:this._parseOptions, datasetKey:this._datasetKey, docId:doc.id, sourceRevision:doc.sourceRevision };
     },
-    getJoinStats(cfg, {samples=false}={}) {
-        if(this.isBackground()) return BackgroundService.stats(this.getBackgroundInput(),cfg,samples);
-        const tables = this.getQueryTables(), views = Store.getViews();
+    getJoinStats(cfg, {samples=false,steps=[]}={}) {
+        const views = Store.getViews().concat(steps);
+        if(this.isBackground()) return BackgroundService.stats({...this.getBackgroundInput(),globalViews:views},cfg,samples);
+        const tables = this.getQueryTables();
         return Joiner.stats(tables,cfg,views,[],{samples,execution:QueryService.joinExecution(tables,views)});
     },
-    inspectJoin(cfg, signal) {
-        if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',this.getBackgroundInput(),cfg,false,signal);
-        const tables = this.getQueryTables(), views = Store.getViews();
+    inspectJoin(cfg, signal, steps=[]) {
+        const views = Store.getViews().concat(steps);
+        if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',{...this.getBackgroundInput(),globalViews:views},cfg,false,signal);
+        const tables = this.getQueryTables();
         return Joiner.inspect(tables,cfg,views,[],{samples:true,execution:QueryService.joinExecution(tables,views)});
     },
     checkViewBudget(enabledViews, globalViews=Store.getViews(), known={}, signal) {
@@ -226,9 +228,10 @@ const TableRegistry = {
         const before = new Map(QueryService.unavailableViews(raw,Store.getViews(),names).map(issue=>[issue.name,issue.error]));
         return QueryService.unavailableViews(raw,views,names).filter(issue=>issue.error !== before.get(issue.name));
     },
-    getJoinSuggestions(cfg, signal) {
-        if(this.isBackground()) return BackgroundService.joinRequest('suggestKeys',this.getBackgroundInput(),cfg,false,signal);
-        const tables = this.getQueryTables(), views = Store.getViews();
+    getJoinSuggestions(cfg, signal, steps=[]) {
+        const views = Store.getViews().concat(steps);
+        if(this.isBackground()) return BackgroundService.joinRequest('suggestKeys',{...this.getBackgroundInput(),globalViews:views},cfg,false,signal);
+        const tables = this.getQueryTables();
         return Joiner.suggestKeys(tables,cfg.left,cfg.right,views,{...cfg,execution:QueryService.joinExecution(tables,views)});
     },
 
@@ -267,8 +270,8 @@ const TableRegistry = {
         const views = (Store.getViews() || []).map(v => v.view);
         return [...raws, ...views];
     },
-    getJoinSources() {
-        const raw = this.getAvailableRawTables(), views = Store.getViews();
+    getJoinSources(steps=[]) {
+        const raw = this.getAvailableRawTables(), views = Store.getViews().concat(steps);
         const used = new Set(raw.map(table=>table.name));
         const memo = new Map();
         return [

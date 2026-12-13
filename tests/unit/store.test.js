@@ -1006,3 +1006,30 @@ describe('Store — import options leave source paste lifetime alone', () => {
     unsub();
   });
 });
+
+describe('JOIN managed steps', () => {
+  it('commits the chain atomically, exports dependencies, and removes only unreferenced steps',()=>{
+    const step={view:'step1',left:'A',right:'B',on:'id=id',type:'left',select:'left.id',joinStep:true};
+    const output={view:'ABC',left:'step1',leftRef:{kind:'view'},right:'C',type:'left',on:'id=id',select:'left.id,right.title'};
+    const plan=Store.planViewUpsert({view:output,steps:[step],enabled:true});
+    assert.deepEqual(Store.getViews(),[]);
+    assert.equal(plan.views.length,2);
+    assert.equal(Store.transition('view:upsert',{view:output,steps:[step],enabled:true}),true);
+    assert.deepEqual(Store.getEnabledViews(),['ABC']);
+    assert.deepEqual(Store.portableViews([Store.getView('ABC')]).map(v=>v.view),['step1','ABC']);
+    assert.equal(Store.transition('view:upsert',{view:{...output,view:'Copy'},steps:[step]}),false);
+    assert.equal(Store.getViews().length,2);
+    Store.transition('view:upsert',{view:{...output,view:'Copy'}});
+    Store.transition('view:removeMany',{indexes:[0]});
+    assert.ok(Store.getView('step1'));
+    Store.transition('view:removeMany',{indexes:[Store.getViews().findIndex(v=>v.view==='Copy')]});
+    assert.deepEqual(Store.getViews(),[]);
+  });
+
+  it('keeps legacy schema 22 two-source definitions visible',()=>{
+    const legacy={view:'Legacy',left:'A',right:'B',type:'left',on:'id=id',select:'left.id'};
+    const data=migrateWorkspacePayload({schemaVersion:22,docs:[],projects:[{views:[legacy]}]});
+    assert.deepEqual(data.projects[0].views,[legacy]);
+    assert.equal(Store.isManagedStep(legacy),false);
+  });
+});

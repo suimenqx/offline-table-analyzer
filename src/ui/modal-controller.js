@@ -113,9 +113,17 @@ const ModalController = {
         });
     },
 
+    viewSources(view,separator=' → ') {
+        const steps = Store.withJoinSteps([view]);
+        return [steps[0].left,...steps.map(step=>step.right)].join(separator);
+    },
     viewConditions(view) {
-        return (view.on || '').split(',').filter(Boolean)
-            .map(pair => pair.split('=').map(field => field.trim()).join(' = ')).join(' 且 ');
+        const chain = Store.withJoinSteps([view]);
+        return chain.map(step => {
+            const keys = (step.on || '').split(',').filter(Boolean)
+                .map(pair => pair.split('=').map(field => field.trim()).join(' = ')).join(' 且 ');
+            return chain.length > 1 ? step.right+' · '+keys : keys;
+        }).join(' / ');
     },
 
     /**
@@ -135,7 +143,7 @@ const ModalController = {
             return `<label class="checkbox-row">
                 <input type="checkbox" value="${name}" ${selected.includes(v.view) ? 'checked' : ''}>
                 <span class="view-choice"><strong>${name} <span class="view-item-type">${type}</span></strong>
-                    <small>${escapeHtml(v.left)} → ${escapeHtml(v.right)}</small>
+                    <small>${escapeHtml(ModalController.viewSources(v))}</small>
                     <small>${keys}</small>
                 </span>
             </label>`;
@@ -151,6 +159,11 @@ const ModalController = {
         };
         button.onclick = async () => {
             const sel = Array.from(content.querySelectorAll('.checkbox-row input:checked')).map(c => c.value);
+            // Preserve the result nodes and keyboard focus when nothing changed.
+            if(sel.length === selected.length && sel.every((name,i)=>name===selected[i])) {
+                ModalController.close();
+                return;
+            }
             if(sel.some(name => !selected.includes(name))) {
                 const request = ++attempt, revision = Store.revision;
                 const current = () => request === attempt && button.isConnected && !$('modalOverlay').classList.contains('hidden');
