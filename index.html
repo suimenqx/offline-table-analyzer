@@ -287,14 +287,23 @@
         [data-theme="dark"] .table-sort select { color-scheme: dark; }
         .table-sort-warning { margin: 0; font-size: 11px; color: color-mix(in srgb, var(--text-strong) 70%, var(--warning)); }
         .join-scope { margin:6px 0 10px; font-size:12px; }
-        #jeKeySearch { margin:10px 0 5px; }
+        .join-key-search { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:8px 0; padding-right:64px; }
+        #jeUndoKey[hidden] { display:none; }
+        .join-key-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+        .join-and { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-mid); margin:0 0 6px; }
+        .join-and::before, .join-and::after { content:""; background:var(--border); height:1px; flex:1; }
+        .view-choice { min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; }
+        .view-choice small { font-size:12px; color:var(--text-mid); }
+        .checkbox-row:has(.view-choice) input { flex:none; }
+        .checkbox-row:has(.view-choice):has(:checked) { background:var(--primary-soft); }
+
         #jeSameNames, #jeUpstreamRepair { margin-top:10px; }
         #jeSameNameFields, #jeBudgetViewList { display:flex; flex-wrap:wrap; gap:6px 12px; margin:6px 0; }
         #jeSameNameFields label, #jeBudgetViewList label { display:inline-flex; align-items:center; gap:4px; }
         #jeUpstreamRepair { display:flex; flex-wrap:wrap; gap:6px; }
         #jeUpstreamRepair button { white-space:normal; max-width:100%; height:auto; overflow-wrap:anywhere; }
         #jeRenameImpact, #jeBudgetMessage { white-space:pre-line; overflow-wrap:anywhere; }
-        #jeBudgetNotice button, #jeRetry, #jeUndoKey { margin-top:6px; }
+        #jeBudgetNotice button, #jeRetry { margin-top:6px; }
         #jeUpstreamRepair[hidden], #jeImpactChoice[hidden] { display:none; }
         .join-export-issues { overflow-wrap:anywhere; padding-inline-start:22px; }
         .join-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
@@ -528,6 +537,7 @@
             .join-head, .join-foot { flex-wrap:wrap; padding:10px 12px; gap:8px; }
             .join-name, .join-name input { width:100%; max-width:none; }
             .join-fields { grid-template-columns:minmax(0,1fr); }
+            .join-key-search { padding-right:0; gap:6px; }
             .join-section { padding:12px; }
             .join-save-actions { width:100%; }
             .join-save-actions .join-toggle { margin-right:auto; }
@@ -1383,19 +1393,25 @@
                         <h4 id="jeKeys" tabindex="-1">匹配字段 <small id="jeRelHint"></small></h4>
                         <button class="sm text-button" id="jeAutoRel">匹配同名字段</button>
                     </div>
-                    <details class="join-key-suggestions" open>
-                        <summary>推荐关联键</summary>
-                        <div id="jeKeySuggestions"></div>
-                        <button type="button" class="sm" id="jeUndoKey" hidden>恢复上组条件</button>
-                    </details>
                     <div id="jeSameNames" hidden>
                         <p class="muted">使用所选字段替换当前条件。所有选中字段都须匹配。</p>
                         <div id="jeSameNameFields"></div>
                         <button type="button" class="sm" id="jeUseSameNames">使用所选同名字段</button>
                     </div>
-                    <input type="search" id="jeKeySearch" aria-label="搜索匹配字段" placeholder="搜索手动匹配字段">
+                    <div class="join-key-search">
+                        <input type="search" id="jeKeySearchL" aria-label="搜索左表匹配字段" placeholder="搜索左表字段">
+                        <input type="search" id="jeKeySearchR" aria-label="搜索右表匹配字段" placeholder="搜索右表字段">
+                    </div>
                     <div id="jeRelContainer"></div>
-                    <button class="sm" id="jeAddRel">添加条件</button>
+                    <div class="join-key-actions">
+                        <button type="button" class="sm" id="jeAddRel">添加条件</button>
+                        <button type="button" class="sm text-button" id="jeUndoKey" hidden>恢复上组条件</button>
+                    </div>
+                    <details class="join-key-suggestions" open>
+                        <summary>推荐关联键</summary>
+                        <p id="jeTrialHint" class="muted join-scope" hidden>“试用”会替换整组条件。“追加条件”会保留现有条件，并要求同时匹配。</p>
+                        <div id="jeKeySuggestions"></div>
+                    </details>
                     <div id="jeUpstreamRepair" hidden></div>
                     <p id="jeReturningToDraft" class="muted" hidden>完成上游修改后返回原关联草稿。</p>
                 </section>
@@ -9370,6 +9386,11 @@ const ModalController = {
         });
     },
 
+    viewConditions(view) {
+        return (view.on || '').split(',').filter(Boolean)
+            .map(pair => pair.split('=').map(field => field.trim()).join(' = ')).join(' 且 ');
+    },
+
     /**
      * Show the "enable views" modal.
      * @param {Array} views  Global views from Store.state.globalViews
@@ -9382,10 +9403,15 @@ const ModalController = {
         }
         const h = views.map(v => {
             const name = escapeHtml(v.view || '(未命名视图)');
-            const meta = (v.left && v.right)
-                ? `<span style="font-size:11px; color:var(--text-tertiary); margin-left:6px;">${escapeHtml(v.left)} &hArr; ${escapeHtml(v.right)}</span>`
-                : '';
-            return `<label class="checkbox-row"><input type="checkbox" value="${name}" ${selected.includes(v.view) ? 'checked' : ''}><span style="font-weight:600; color:var(--text-main);">${name}</span>${meta}</label>`;
+            const type = escapeHtml((v.type || 'inner').toUpperCase());
+            const keys = escapeHtml(ModalController.viewConditions(v));
+            return `<label class="checkbox-row">
+                <input type="checkbox" value="${name}" ${selected.includes(v.view) ? 'checked' : ''}>
+                <span class="view-choice"><strong>${name} <span class="view-item-type">${type}</span></strong>
+                    <small>${escapeHtml(v.left)} → ${escapeHtml(v.right)}</small>
+                    <small>${keys}</small>
+                </span>
+            </label>`;
         }).join('');
         ModalController.show('启用视图', `<div>${h}</div><div class="view-budget-error" id="viewBudgetStatus" role="status"></div><div style="margin-top:16px; text-align:right;"><button class="primary" id="saveMod">确定</button></div>`);
         const button = $('saveMod'), status = $('viewBudgetStatus');
@@ -9834,7 +9860,7 @@ const ViewManager = {
                     <div class="view-item-info">
                         <strong>${escapeHtml(v.view)}</strong><span class="view-item-type">${joinLabel.toUpperCase()}</span>
                         <small>${escapeHtml(v.left)} × ${escapeHtml(v.right)} · ${fieldCount} 列</small>
-                        <small>${escapeHtml(v.on || '')}${stamp ? ' · ' + stamp : ''}</small>
+                        <small>${escapeHtml(ModalController.viewConditions(v))}${stamp ? ' · ' + stamp : ''}</small>
                     </div>
                     <div class="view-actions" id="jeActions_${i}">
                         <button class="sm" id="jeEdit_${i}">编辑</button>
@@ -10108,7 +10134,7 @@ const JoinEditor = {
         $('jeLeftTable').onchange = () => this.handleTableChange('l');
         $('jeRightTable').onchange = () => this.handleTableChange('r');
         $('jeSourceSearch').oninput = () => this.renderSourceOptions();
-        $('jeKeySearch').oninput = () => this.renderRels();
+        for(const side of ['L','R']) $('jeKeySearch'+side).oninput = () => this.renderRels();
         $('jeRetry').onclick = () => { this.resetInspection(); this.updateAll(); };
         $('jeResetPreset').onclick = () => this.applyPreset('quick');
         $('jeUndoKey').onclick = () => this.undoKeyChoice();
@@ -10367,7 +10393,7 @@ const JoinEditor = {
         this.markDirty();
         this.updateAll();
     },
-    setPresetColumns(preset) {
+    setPresetColumns(preset, fallbackOrder=[]) {
         const leftName = $('jeLeftTable').value;
         const left = this.getSource(leftName).headers;
         const right = this.getSource($('jeRightTable').value).headers;
@@ -10391,7 +10417,7 @@ const JoinEditor = {
                 right.filter(col=>preset === 'right' || keepRightKeys || !rightKeys.has(col));
         }
         this._presetKeys = this.presetKeySignature();
-        const previous = new Map(this.state.order.map(o => [`${o.side}:${o.col}`,o]));
+        const previous = new Map([...fallbackOrder,...this.state.order].map(o => [`${o.side}:${o.col}`,o]));
         this.state.order = ['l','r'].flatMap(side => this.state[`${side}Sel`].map(col =>
             previous.get(`${side}:${col}`) || {side,col,alias:''}));
         this.state.selectedOrderIdx = -1;
@@ -10638,18 +10664,23 @@ const JoinEditor = {
 
     /* ── ON conditions (rels) ── */
     renderRels() {
-        const search = $('jeKeySearch').value.trim().toLowerCase();
-        const opts = (name,side) => this.getSource(name).headers
-            .filter(col=>!search || col.toLowerCase().includes(search) || this.state.rels.some(rel=>rel[side]===col)).map(col => {
-            const safe = escapeHtml(col);
-            return `<option value="${safe}">${safe}</option>`;
-        }).join('');
+        const opts = (name,side) => {
+            const search = $('jeKeySearch'+side.toUpperCase()).value.trim().toLowerCase();
+            const selected = new Set(this.state.rels.map(rel => rel[side]));
+            return this.getSource(name).headers
+                .filter(col => !search || col.toLowerCase().includes(search) || selected.has(col))
+                .map(col => {
+                    const safe = escapeHtml(col);
+                    return `<option value="${safe}">${safe}</option>`;
+                }).join('');
+        };
         const left = opts($('jeLeftTable').value,'l');
         const right = opts($('jeRightTable').value,'r');
         const box = $('jeRelContainer');
-        $('jeRelHint').textContent = this.state.rels.length > 1 ? '同时满足以下条件' : '';
+
         box.innerHTML = this.state.rels.map((rel, i) => `
             <div class="join-rel-card" data-idx="${i}">
+                ${i ? '<span class="join-and">且</span>' : ''}
                 <div class="je-row">
                     <label><select class="je-rel-l" aria-label="条件 ${i+1} 左表字段" aria-describedby="jeRelMetaL_${i}"><option value="">选择左表字段</option>${left}</select>
                         <span class="rel-meta" id="jeRelMetaL_${i}"></span></label>
@@ -10666,7 +10697,7 @@ const JoinEditor = {
                 const select = card.querySelector(`.je-rel-${side}`);
                 selectSavedValue(select, relation[side], this.sourceErrors[side] ? '来源不可用' : '字段缺失');
                 select.onchange = () => {
-                    this.keyUndo = null;
+                    this.rememberKeyChoice();
                     relation[side] = select.value;
                     this.markDirty();
                     this.updateRelMeta();
@@ -10690,6 +10721,7 @@ const JoinEditor = {
         this.focusRel(this.state.rels.length - 1);
     },
     delRel(i) {
+        if(this.state.rels[i].l || this.state.rels[i].r) this.rememberKeyChoice();
         this.state.rels.splice(i, 1);
         if(this.state.rels.length === 0) this.state.rels.push({l:'', r:''});
         this.markDirty();
@@ -10700,6 +10732,7 @@ const JoinEditor = {
     swapRel(i) {
         const r = this.state.rels[i];
         if(!r) return;
+        this.rememberKeyChoice();
         const tmp = r.l; r.l = r.r; r.r = tmp;
         this.markDirty();
         this.renderRels();
@@ -10753,6 +10786,7 @@ const JoinEditor = {
 
     async loadSuggestions(left, right) {
         const box = $('jeKeySuggestions');
+        $('jeTrialHint').hidden = true;
         this._suggestionRequest?.abort();
         const request = new AbortController();
         this._suggestionRequest = request;
@@ -10803,7 +10837,9 @@ const JoinEditor = {
     },
     updateSuggestionButtons() {
         const existing = this.state.rels.filter(rel => rel.l || rel.r);
-        for(const button of $('jeKeySuggestions').querySelectorAll('button[data-key-action]')) {
+        const buttons = $('jeKeySuggestions').querySelectorAll('button[data-key-action]');
+        $('jeTrialHint').hidden = !buttons.length || !existing.some(rel => rel.l && rel.r);
+        for(const button of buttons) {
             const match = existing.some(rel => rel.l === button.dataset.left && rel.r === button.dataset.right);
             const pair = `${button.dataset.left} = ${button.dataset.right}`;
             if(button.dataset.keyAction === 'append') {
@@ -10824,6 +10860,7 @@ const JoinEditor = {
         let index = 0;
         if(append) {
             if(rels.some(rel => rel.l === l && rel.r === r)) return;
+            this.rememberKeyChoice();
             index = rels.findIndex(rel => (!rel.l || rel.l === l) && (!rel.r || rel.r === r));
             if(index < 0) index = rels.length;
             rels[index] = {l,r};
@@ -10838,16 +10875,21 @@ const JoinEditor = {
     },
     rememberKeyChoice() {
         this.keyUndo = {
-            rels:this.state.rels.map(rel=>({...rel})),order:this.state.order.map(col=>({...col})),
-            lSel:this.state.lSel.slice(),rSel:this.state.rSel.slice(),autoPreset:this.state.autoPreset
+            rels:this.state.rels.map(rel => ({...rel})),
+            order:this.state.order.slice()
         };
     },
     undoKeyChoice() {
         if(!this.keyUndo) return;
-        Object.assign(this.state,this.keyUndo);
+        const {rels,order} = this.keyUndo;
         this.keyUndo = null;
-        this._presetKeys = this.presetKeySignature();
-        this.refreshColumns();
+        this.state.rels = rels;
+        // Keep manual selections. Presets may need aliases for columns hidden by the trial key.
+        if(this.state.autoPreset && rels.some(rel => rel.l && rel.r)) {
+            this.setPresetColumns(this.state.autoPreset, order);
+        }
+        this.renderRels();
+        this.updateAll();
         this.markDirty();
         this.focusRel(0);
     },
@@ -10857,6 +10899,8 @@ const JoinEditor = {
         const right = $('jeRightTable').value;
         const leftCols = this.getSource(left).headers;
         const rightCols = this.getSource(right).headers;
+        const complete = this.state.rels.filter(rel => rel.l && rel.r).length;
+        $('jeRelHint').textContent = complete > 1 ? `${complete} 组 · 须同时满足` : '';
         this.state.rels.forEach((rel, i) => {
             for(const [side, table] of [['l', left], ['r', right]]) {
                 const el = $(`jeRelMeta${side.toUpperCase()}_${i}`);
@@ -11015,7 +11059,7 @@ const JoinEditor = {
         warn.title = [...errors, ...warnings].join('\n');
         warn.className = ok ? (issue || this._saveError || warnings.length ? 'warning' : 'ok') : '';
         $('jeSave').disabled = !ok || blocked || !!this._saveRequest || (activeImpact && !$('jeConfirmImpact').checked);
-        $('jeSave').textContent = this.state.contextual && enabled ? '保存并查看' : '保存视图';
+        $('jeSave').textContent = (this.state.contextual || this.state.editingResult) && enabled ? '保存并查看' : '保存视图';
         this.scheduleBudgetCheck(context,active,rows);
     },
     planCurrentView(view=this.getCurrentConfig()) {
@@ -11377,6 +11421,8 @@ const JoinEditor = {
         }
         if(this.state.autoPreset === 'enrich') this.state.autoPreset = '';
         this.keyUndo = null;
+        $('jeKeySearch'+side.toUpperCase()).value = '';
+        $('jeSameNames').hidden = true;
         delete this.state.sourceRefs[side === 'l' ? 'left' : 'right'];
         if(side === 'l') this.state.prevLeft = next; else this.state.prevRight = next;
         const name = $('jeName');
@@ -11445,12 +11491,16 @@ const JoinEditor = {
         const selected = sources.find(item=>item.name===source && item.ref.kind===(fromView ? 'view' : 'table'));
         if(sources.length > 1 && selected) this.open(-1,selected.value,fromView,sources);
     },
-    open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources()) {
+    editResult(name) {
+        const index = Store.getViews().findIndex(view => view.view === name);
+        if(index >= 0) this.open(index, '', false, TableRegistry.getJoinSources(), true);
+    },
+    open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources(), focusKeys = false) {
+        this.state.editingResult = focusKeys;
         const p = $('joinModal'); p.classList.remove('hidden');
         this.state.contextual = !!source;
         this.state.continuedSource = fromView ? source : '';
         this.state.suggestedName = '';
-        ModalController.activate(p, $(source ? 'jeRightTable' : 'jeName'));
         this.resetInspection();
         this.keyUndo = null;
         this.budgetDisabled = new Set();
@@ -11467,7 +11517,7 @@ const JoinEditor = {
         $('jeLSearch').value = '';
         $('jeRSearch').value = '';
         $('jeSourceSearch').value = '';
-        $('jeKeySearch').value = '';
+        $('jeKeySearchL').value = $('jeKeySearchR').value = '';
         document.body.classList.add('modal-open');
         this.state.editIdx = editIdx;
         this.renderBudgetChoices();
@@ -11517,6 +11567,7 @@ const JoinEditor = {
 
         this.setDirty(false);
         this.refreshColumns();
+        ModalController.activate(p, focusKeys ? $('jeRelContainer').querySelector('.je-rel-l') : $(source ? 'jeRightTable' : 'jeName'));
     },
 
     close(force=false) {
@@ -11606,7 +11657,7 @@ const JoinEditor = {
             this._committing = false;
             controls.forEach(section => { section.inert = false; });
         }
-        const focusView = this.state.contextual && enabled ? nv.view : '';
+        const focusView = (this.state.contextual || this.state.editingResult) && enabled ? nv.view : '';
         const editing = this.state.editIdx > -1;
         this.setDirty(false);
         this.close(true);
@@ -16113,6 +16164,7 @@ validflag Time      Level   Message                 Code
             }
             if(t.isView) {
                 const actions = [
+                    ['编辑条件',()=>JoinEditor.editResult(joinSource)],
                     [isolated ? '返回全部表' : '只看此结果',()=>this.showOnlyJoin(isolated ? '' : t.name)],
                     ['导出此结果',()=>ExportController.exportExcel('preview',{table:t.name})]
                 ];

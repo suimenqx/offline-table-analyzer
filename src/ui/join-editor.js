@@ -77,7 +77,7 @@ const JoinEditor = {
         $('jeLeftTable').onchange = () => this.handleTableChange('l');
         $('jeRightTable').onchange = () => this.handleTableChange('r');
         $('jeSourceSearch').oninput = () => this.renderSourceOptions();
-        $('jeKeySearch').oninput = () => this.renderRels();
+        for(const side of ['L','R']) $('jeKeySearch'+side).oninput = () => this.renderRels();
         $('jeRetry').onclick = () => { this.resetInspection(); this.updateAll(); };
         $('jeResetPreset').onclick = () => this.applyPreset('quick');
         $('jeUndoKey').onclick = () => this.undoKeyChoice();
@@ -336,7 +336,7 @@ const JoinEditor = {
         this.markDirty();
         this.updateAll();
     },
-    setPresetColumns(preset) {
+    setPresetColumns(preset, fallbackOrder=[]) {
         const leftName = $('jeLeftTable').value;
         const left = this.getSource(leftName).headers;
         const right = this.getSource($('jeRightTable').value).headers;
@@ -360,7 +360,7 @@ const JoinEditor = {
                 right.filter(col=>preset === 'right' || keepRightKeys || !rightKeys.has(col));
         }
         this._presetKeys = this.presetKeySignature();
-        const previous = new Map(this.state.order.map(o => [`${o.side}:${o.col}`,o]));
+        const previous = new Map([...fallbackOrder,...this.state.order].map(o => [`${o.side}:${o.col}`,o]));
         this.state.order = ['l','r'].flatMap(side => this.state[`${side}Sel`].map(col =>
             previous.get(`${side}:${col}`) || {side,col,alias:''}));
         this.state.selectedOrderIdx = -1;
@@ -607,18 +607,23 @@ const JoinEditor = {
 
     /* ── ON conditions (rels) ── */
     renderRels() {
-        const search = $('jeKeySearch').value.trim().toLowerCase();
-        const opts = (name,side) => this.getSource(name).headers
-            .filter(col=>!search || col.toLowerCase().includes(search) || this.state.rels.some(rel=>rel[side]===col)).map(col => {
-            const safe = escapeHtml(col);
-            return `<option value="${safe}">${safe}</option>`;
-        }).join('');
+        const opts = (name,side) => {
+            const search = $('jeKeySearch'+side.toUpperCase()).value.trim().toLowerCase();
+            const selected = new Set(this.state.rels.map(rel => rel[side]));
+            return this.getSource(name).headers
+                .filter(col => !search || col.toLowerCase().includes(search) || selected.has(col))
+                .map(col => {
+                    const safe = escapeHtml(col);
+                    return `<option value="${safe}">${safe}</option>`;
+                }).join('');
+        };
         const left = opts($('jeLeftTable').value,'l');
         const right = opts($('jeRightTable').value,'r');
         const box = $('jeRelContainer');
-        $('jeRelHint').textContent = this.state.rels.length > 1 ? '同时满足以下条件' : '';
+
         box.innerHTML = this.state.rels.map((rel, i) => `
             <div class="join-rel-card" data-idx="${i}">
+                ${i ? '<span class="join-and">且</span>' : ''}
                 <div class="je-row">
                     <label><select class="je-rel-l" aria-label="条件 ${i+1} 左表字段" aria-describedby="jeRelMetaL_${i}"><option value="">选择左表字段</option>${left}</select>
                         <span class="rel-meta" id="jeRelMetaL_${i}"></span></label>
@@ -635,7 +640,7 @@ const JoinEditor = {
                 const select = card.querySelector(`.je-rel-${side}`);
                 selectSavedValue(select, relation[side], this.sourceErrors[side] ? '来源不可用' : '字段缺失');
                 select.onchange = () => {
-                    this.keyUndo = null;
+                    this.rememberKeyChoice();
                     relation[side] = select.value;
                     this.markDirty();
                     this.updateRelMeta();
@@ -659,6 +664,7 @@ const JoinEditor = {
         this.focusRel(this.state.rels.length - 1);
     },
     delRel(i) {
+        if(this.state.rels[i].l || this.state.rels[i].r) this.rememberKeyChoice();
         this.state.rels.splice(i, 1);
         if(this.state.rels.length === 0) this.state.rels.push({l:'', r:''});
         this.markDirty();
@@ -669,6 +675,7 @@ const JoinEditor = {
     swapRel(i) {
         const r = this.state.rels[i];
         if(!r) return;
+        this.rememberKeyChoice();
         const tmp = r.l; r.l = r.r; r.r = tmp;
         this.markDirty();
         this.renderRels();
@@ -722,6 +729,7 @@ const JoinEditor = {
 
     async loadSuggestions(left, right) {
         const box = $('jeKeySuggestions');
+        $('jeTrialHint').hidden = true;
         this._suggestionRequest?.abort();
         const request = new AbortController();
         this._suggestionRequest = request;
@@ -772,7 +780,9 @@ const JoinEditor = {
     },
     updateSuggestionButtons() {
         const existing = this.state.rels.filter(rel => rel.l || rel.r);
-        for(const button of $('jeKeySuggestions').querySelectorAll('button[data-key-action]')) {
+        const buttons = $('jeKeySuggestions').querySelectorAll('button[data-key-action]');
+        $('jeTrialHint').hidden = !buttons.length || !existing.some(rel => rel.l && rel.r);
+        for(const button of buttons) {
             const match = existing.some(rel => rel.l === button.dataset.left && rel.r === button.dataset.right);
             const pair = `${button.dataset.left} = ${button.dataset.right}`;
             if(button.dataset.keyAction === 'append') {
@@ -793,6 +803,7 @@ const JoinEditor = {
         let index = 0;
         if(append) {
             if(rels.some(rel => rel.l === l && rel.r === r)) return;
+            this.rememberKeyChoice();
             index = rels.findIndex(rel => (!rel.l || rel.l === l) && (!rel.r || rel.r === r));
             if(index < 0) index = rels.length;
             rels[index] = {l,r};
@@ -807,16 +818,21 @@ const JoinEditor = {
     },
     rememberKeyChoice() {
         this.keyUndo = {
-            rels:this.state.rels.map(rel=>({...rel})),order:this.state.order.map(col=>({...col})),
-            lSel:this.state.lSel.slice(),rSel:this.state.rSel.slice(),autoPreset:this.state.autoPreset
+            rels:this.state.rels.map(rel => ({...rel})),
+            order:this.state.order.slice()
         };
     },
     undoKeyChoice() {
         if(!this.keyUndo) return;
-        Object.assign(this.state,this.keyUndo);
+        const {rels,order} = this.keyUndo;
         this.keyUndo = null;
-        this._presetKeys = this.presetKeySignature();
-        this.refreshColumns();
+        this.state.rels = rels;
+        // Keep manual selections. Presets may need aliases for columns hidden by the trial key.
+        if(this.state.autoPreset && rels.some(rel => rel.l && rel.r)) {
+            this.setPresetColumns(this.state.autoPreset, order);
+        }
+        this.renderRels();
+        this.updateAll();
         this.markDirty();
         this.focusRel(0);
     },
@@ -826,6 +842,8 @@ const JoinEditor = {
         const right = $('jeRightTable').value;
         const leftCols = this.getSource(left).headers;
         const rightCols = this.getSource(right).headers;
+        const complete = this.state.rels.filter(rel => rel.l && rel.r).length;
+        $('jeRelHint').textContent = complete > 1 ? `${complete} 组 · 须同时满足` : '';
         this.state.rels.forEach((rel, i) => {
             for(const [side, table] of [['l', left], ['r', right]]) {
                 const el = $(`jeRelMeta${side.toUpperCase()}_${i}`);
@@ -984,7 +1002,7 @@ const JoinEditor = {
         warn.title = [...errors, ...warnings].join('\n');
         warn.className = ok ? (issue || this._saveError || warnings.length ? 'warning' : 'ok') : '';
         $('jeSave').disabled = !ok || blocked || !!this._saveRequest || (activeImpact && !$('jeConfirmImpact').checked);
-        $('jeSave').textContent = this.state.contextual && enabled ? '保存并查看' : '保存视图';
+        $('jeSave').textContent = (this.state.contextual || this.state.editingResult) && enabled ? '保存并查看' : '保存视图';
         this.scheduleBudgetCheck(context,active,rows);
     },
     planCurrentView(view=this.getCurrentConfig()) {
@@ -1346,6 +1364,8 @@ const JoinEditor = {
         }
         if(this.state.autoPreset === 'enrich') this.state.autoPreset = '';
         this.keyUndo = null;
+        $('jeKeySearch'+side.toUpperCase()).value = '';
+        $('jeSameNames').hidden = true;
         delete this.state.sourceRefs[side === 'l' ? 'left' : 'right'];
         if(side === 'l') this.state.prevLeft = next; else this.state.prevRight = next;
         const name = $('jeName');
@@ -1414,12 +1434,16 @@ const JoinEditor = {
         const selected = sources.find(item=>item.name===source && item.ref.kind===(fromView ? 'view' : 'table'));
         if(sources.length > 1 && selected) this.open(-1,selected.value,fromView,sources);
     },
-    open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources()) {
+    editResult(name) {
+        const index = Store.getViews().findIndex(view => view.view === name);
+        if(index >= 0) this.open(index, '', false, TableRegistry.getJoinSources(), true);
+    },
+    open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources(), focusKeys = false) {
+        this.state.editingResult = focusKeys;
         const p = $('joinModal'); p.classList.remove('hidden');
         this.state.contextual = !!source;
         this.state.continuedSource = fromView ? source : '';
         this.state.suggestedName = '';
-        ModalController.activate(p, $(source ? 'jeRightTable' : 'jeName'));
         this.resetInspection();
         this.keyUndo = null;
         this.budgetDisabled = new Set();
@@ -1436,7 +1460,7 @@ const JoinEditor = {
         $('jeLSearch').value = '';
         $('jeRSearch').value = '';
         $('jeSourceSearch').value = '';
-        $('jeKeySearch').value = '';
+        $('jeKeySearchL').value = $('jeKeySearchR').value = '';
         document.body.classList.add('modal-open');
         this.state.editIdx = editIdx;
         this.renderBudgetChoices();
@@ -1486,6 +1510,7 @@ const JoinEditor = {
 
         this.setDirty(false);
         this.refreshColumns();
+        ModalController.activate(p, focusKeys ? $('jeRelContainer').querySelector('.je-rel-l') : $(source ? 'jeRightTable' : 'jeName'));
     },
 
     close(force=false) {
@@ -1575,7 +1600,7 @@ const JoinEditor = {
             this._committing = false;
             controls.forEach(section => { section.inert = false; });
         }
-        const focusView = this.state.contextual && enabled ? nv.view : '';
+        const focusView = (this.state.contextual || this.state.editingResult) && enabled ? nv.view : '';
         const editing = this.state.editIdx > -1;
         this.setDirty(false);
         this.close(true);

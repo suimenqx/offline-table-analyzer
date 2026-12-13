@@ -144,7 +144,7 @@ const ViewManager = {
                     <div class="view-item-info">
                         <strong>${escapeHtml(v.view)}</strong><span class="view-item-type">${joinLabel.toUpperCase()}</span>
                         <small>${escapeHtml(v.left)} × ${escapeHtml(v.right)} · ${fieldCount} 列</small>
-                        <small>${escapeHtml(v.on || '')}${stamp ? ' · ' + stamp : ''}</small>
+                        <small>${escapeHtml(ModalController.viewConditions(v))}${stamp ? ' · ' + stamp : ''}</small>
                     </div>
                     <div class="view-actions" id="jeActions_${i}">
                         <button class="sm" id="jeEdit_${i}">编辑</button>

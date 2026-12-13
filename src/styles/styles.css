@@ -278,14 +278,23 @@
         [data-theme="dark"] .table-sort select { color-scheme: dark; }
         .table-sort-warning { margin: 0; font-size: 11px; color: color-mix(in srgb, var(--text-strong) 70%, var(--warning)); }
         .join-scope { margin:6px 0 10px; font-size:12px; }
-        #jeKeySearch { margin:10px 0 5px; }
+        .join-key-search { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:8px 0; padding-right:64px; }
+        #jeUndoKey[hidden] { display:none; }
+        .join-key-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+        .join-and { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-mid); margin:0 0 6px; }
+        .join-and::before, .join-and::after { content:""; background:var(--border); height:1px; flex:1; }
+        .view-choice { min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; }
+        .view-choice small { font-size:12px; color:var(--text-mid); }
+        .checkbox-row:has(.view-choice) input { flex:none; }
+        .checkbox-row:has(.view-choice):has(:checked) { background:var(--primary-soft); }
+
         #jeSameNames, #jeUpstreamRepair { margin-top:10px; }
         #jeSameNameFields, #jeBudgetViewList { display:flex; flex-wrap:wrap; gap:6px 12px; margin:6px 0; }
         #jeSameNameFields label, #jeBudgetViewList label { display:inline-flex; align-items:center; gap:4px; }
         #jeUpstreamRepair { display:flex; flex-wrap:wrap; gap:6px; }
         #jeUpstreamRepair button { white-space:normal; max-width:100%; height:auto; overflow-wrap:anywhere; }
         #jeRenameImpact, #jeBudgetMessage { white-space:pre-line; overflow-wrap:anywhere; }
-        #jeBudgetNotice button, #jeRetry, #jeUndoKey { margin-top:6px; }
+        #jeBudgetNotice button, #jeRetry { margin-top:6px; }
         #jeUpstreamRepair[hidden], #jeImpactChoice[hidden] { display:none; }
         .join-export-issues { overflow-wrap:anywhere; padding-inline-start:22px; }
         .join-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
@@ -519,6 +528,7 @@
             .join-head, .join-foot { flex-wrap:wrap; padding:10px 12px; gap:8px; }
             .join-name, .join-name input { width:100%; max-width:none; }
             .join-fields { grid-template-columns:minmax(0,1fr); }
+            .join-key-search { padding-right:0; gap:6px; }
             .join-section { padding:12px; }
             .join-save-actions { width:100%; }
             .join-save-actions .join-toggle { margin-right:auto; }

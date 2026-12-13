@@ -1577,6 +1577,7 @@ validflag Time      Level   Message                 Code
             }
             if(t.isView) {
                 const actions = [
+                    ['编辑条件',()=>JoinEditor.editResult(joinSource)],
                     [isolated ? '返回全部表' : '只看此结果',()=>this.showOnlyJoin(isolated ? '' : t.name)],
                     ['导出此结果',()=>ExportController.exportExcel('preview',{table:t.name})]
                 ];

@@ -449,19 +449,25 @@
                         <h4 id="jeKeys" tabindex="-1">匹配字段 <small id="jeRelHint"></small></h4>
                         <button class="sm text-button" id="jeAutoRel">匹配同名字段</button>
                     </div>
-                    <details class="join-key-suggestions" open>
-                        <summary>推荐关联键</summary>
-                        <div id="jeKeySuggestions"></div>
-                        <button type="button" class="sm" id="jeUndoKey" hidden>恢复上组条件</button>
-                    </details>
                     <div id="jeSameNames" hidden>
                         <p class="muted">使用所选字段替换当前条件。所有选中字段都须匹配。</p>
                         <div id="jeSameNameFields"></div>
                         <button type="button" class="sm" id="jeUseSameNames">使用所选同名字段</button>
                     </div>
-                    <input type="search" id="jeKeySearch" aria-label="搜索匹配字段" placeholder="搜索手动匹配字段">
+                    <div class="join-key-search">
+                        <input type="search" id="jeKeySearchL" aria-label="搜索左表匹配字段" placeholder="搜索左表字段">
+                        <input type="search" id="jeKeySearchR" aria-label="搜索右表匹配字段" placeholder="搜索右表字段">
+                    </div>
                     <div id="jeRelContainer"></div>
-                    <button class="sm" id="jeAddRel">添加条件</button>
+                    <div class="join-key-actions">
+                        <button type="button" class="sm" id="jeAddRel">添加条件</button>
+                        <button type="button" class="sm text-button" id="jeUndoKey" hidden>恢复上组条件</button>
+                    </div>
+                    <details class="join-key-suggestions" open>
+                        <summary>推荐关联键</summary>
+                        <p id="jeTrialHint" class="muted join-scope" hidden>“试用”会替换整组条件。“追加条件”会保留现有条件，并要求同时匹配。</p>
+                        <div id="jeKeySuggestions"></div>
+                    </details>
                     <div id="jeUpstreamRepair" hidden></div>
                     <p id="jeReturningToDraft" class="muted" hidden>完成上游修改后返回原关联草稿。</p>
                 </section>

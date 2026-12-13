@@ -113,6 +113,11 @@ const ModalController = {
         });
     },
 
+    viewConditions(view) {
+        return (view.on || '').split(',').filter(Boolean)
+            .map(pair => pair.split('=').map(field => field.trim()).join(' = ')).join(' 且 ');
+    },
+
     /**
      * Show the "enable views" modal.
      * @param {Array} views  Global views from Store.state.globalViews
@@ -125,10 +130,15 @@ const ModalController = {
         }
         const h = views.map(v => {
             const name = escapeHtml(v.view || '(未命名视图)');
-            const meta = (v.left && v.right)
-                ? `<span style="font-size:11px; color:var(--text-tertiary); margin-left:6px;">${escapeHtml(v.left)} &hArr; ${escapeHtml(v.right)}</span>`
-                : '';
-            return `<label class="checkbox-row"><input type="checkbox" value="${name}" ${selected.includes(v.view) ? 'checked' : ''}><span style="font-weight:600; color:var(--text-main);">${name}</span>${meta}</label>`;
+            const type = escapeHtml((v.type || 'inner').toUpperCase());
+            const keys = escapeHtml(ModalController.viewConditions(v));
+            return `<label class="checkbox-row">
+                <input type="checkbox" value="${name}" ${selected.includes(v.view) ? 'checked' : ''}>
+                <span class="view-choice"><strong>${name} <span class="view-item-type">${type}</span></strong>
+                    <small>${escapeHtml(v.left)} → ${escapeHtml(v.right)}</small>
+                    <small>${keys}</small>
+                </span>
+            </label>`;
         }).join('');
         ModalController.show('启用视图', `<div>${h}</div><div class="view-budget-error" id="viewBudgetStatus" role="status"></div><div style="margin-top:16px; text-align:right;"><button class="primary" id="saveMod">确定</button></div>`);
         const button = $('saveMod'), status = $('viewBudgetStatus');
