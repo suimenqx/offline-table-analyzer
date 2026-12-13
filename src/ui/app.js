@@ -384,6 +384,9 @@ const App = {
                 : '等待解析或更新结果');
             summary.title = `${summary.textContent}。统计当前筛选结果的全部记录，包含启用的 JOIN 视图。`;
         }
+        if($('exportPrevBtn')) $('exportPrevBtn').title = preview
+            ? '导出全部匹配行，包含所有页和启用的关联结果 · '+preview.tableCount+' 表 · '+preview.rowCount.toLocaleString()+' 行'
+            : '导出当前筛选后的全部匹配行，包含所有页';
         this.updateAnalysisState();
         this.renderActiveFilterChips();
     },
@@ -431,7 +434,7 @@ const App = {
             ['filter','hl','focus'].forEach(field => {
                 const value = rules && rules[field];
                 const active = Array.isArray(value) ? value.length > 0 : Boolean(String(value || '').trim());
-                if(active) add(`${table}.${field}: ${Array.isArray(value) ? value.join(', ') : value}`, () => dispatch('rule:set', { table, field, value:Array.isArray(value) ? [] : '' }));
+                if(active) add(`${table} · ${({filter:'行筛选',hl:'高亮',focus:'显示列'})[field]} · ${Array.isArray(value) ? value.join(', ') : value}`, () => dispatch('rule:set', { table, field, value:Array.isArray(value) ? [] : '' }));
             });
         });
         Object.entries(ui.columnFilters || {}).forEach(([table, columns]) => Object.entries(columns || {}).forEach(([column, value]) => {
@@ -861,6 +864,33 @@ const App = {
 
     bind() {
         this.bindToolMenus();
+        $('fieldFinder').oninput = () => this.renderFieldMatches();
+        $('fieldFinder').onkeydown = event=>{
+            if(event.key==='Enter' && !event.isComposing) $('fieldMatches').querySelector('button')?.click();
+        };
+        $('fieldRules').onclick = () => {
+            const table = $('fieldRules').dataset.name;
+            $('targetTableSelect').value = table;
+            this.syncRules();
+            this.setSidebarTab('config');
+            const trigger = document.querySelector('[aria-controls="ruleSettingsBody"]');
+            if(trigger.getAttribute('aria-expanded')!=='true') trigger.click();
+            $('filterInput').focus();
+        };
+        $('navAll').onclick = () => this.navigateTable('');
+        $('tableNavSearch').oninput = () => this.filterTableLinks();
+        $('tableNavSearch').onkeydown = event=>{
+            if(event.isComposing) return;
+            if(event.key==='Enter') {
+                const first = $('tableLinks').querySelector('button:not([hidden])');
+                if(first) first.click();
+                else Toast.show('没有匹配的表，请换个关键词');
+            }
+        };
+        $('resetWidths').onclick = () => {
+            this.columnWidths = new WeakMap();
+            this.requestRender();
+        };
         const addTabBtn = $('addTabBtn');
         if(addTabBtn) {
             addTabBtn.type = 'button';
@@ -1271,6 +1301,104 @@ validflag Time      Level   Message                 Code
         if(exportRemaining) $('exportRemainingJoin').onclick = () => {ModalController.close();exportRemaining();};
     },
 
+    renderFieldMatches() {
+        const list = $('fieldMatches');
+        const query = $('fieldFinder').value.trim().toLowerCase();
+        list.innerHTML = '';
+        let count = 0;
+        for(const header of this.fieldHeaders || []) {
+            const name = header.closest('table').dataset.tableName;
+            const field = header.dataset.filterColumn;
+            if(query && !(name+'.'+field).toLowerCase().includes(query)) continue;
+            if(++count > 50) continue;
+            const button = createEl('button','sm ghost');
+            button.type = 'button';
+            button.title = name+'.'+field;
+            const label = createEl('span'), source = createEl('small');
+            label.textContent = field;
+            source.textContent = name;
+            button.appendChild(label);
+            button.appendChild(source);
+            button.onclick = event=>{
+                event.stopPropagation();
+                header.scrollIntoView({block:'nearest',inline:'nearest'});
+                header.focus({preventScroll:true});
+                // Let the navigation scroll finish before the filter's scroll-dismiss listener runs.
+                if(header.dataset.pick) header.click();
+                else requestAnimationFrame(()=>{
+                    if(header.isConnected && document.activeElement===header) header.click();
+                });
+            };
+            list.appendChild(button);
+        }
+        $('fieldCount').textContent = !count ? '没有匹配字段' : count>50 ? '显示前 50 个，共 '+count+' 个字段' : count+' 个字段';
+    },
+    syncFieldPanel(div,tables) {
+        const panel = $('fieldPanel');
+        if(!panel || !div.querySelectorAll) return;
+        const card = Store.getDocument().id;
+        if(this.fieldCard!==card) $('fieldFinder').value = '';
+        this.fieldCard = card;
+        this.fieldHeaders = div.querySelectorAll('[data-filter-column]');
+        panel.hidden = !this.fieldHeaders.length;
+        const target = tables.length===1 ? tables[0].table.name : '';
+        const rules = $('fieldRules');
+        rules.dataset.name = target;
+        rules.hidden = !target || !Array.from($('targetTableSelect').children).some(o=>o.value===target);
+        this.renderFieldMatches();
+    },
+    filterTableLinks() {
+        const search = $('tableNavSearch');
+        const query = search.value.trim().toLowerCase();
+        let matches = 0;
+        for(const button of $('tableLinks').children) {
+            button.hidden = !button.dataset.name.toLowerCase().includes(query);
+            if(!button.hidden) matches++;
+        }
+        search.setAttribute('aria-invalid',String(!matches && !!query));
+        search.title = matches ? '回车查看首个匹配表' : '没有匹配的表';
+    },
+    navigateTable(name) {
+        $('tableNavSearch').value = '';
+        this.filterTableLinks();
+        const doc = Store.getDocument();
+        this._joinOnly = name ? {name,cardId:doc.id,navigation:true} : null;
+        this._navTarget = name;
+        if(name && Store.getActiveUI().collapsedTables?.[name]) this.toggleTableCollapse(name);
+        this.requestRender();
+    },
+    renderTableNav(tables,selected) {
+        const nav = $('tableNav');
+        if(!nav) return;
+        nav.hidden = tables.length < 2;
+        if(nav.hidden) return;
+        const links = $('tableLinks');
+        const focused = document.activeElement?.parentElement === links ? document.activeElement.dataset.name : undefined;
+        const current = Store.getDocument().id;
+        if(this._navCard !== current) $('tableNavSearch').value = '';
+        this._navCard = current;
+        $('navScope').hidden = !selected;
+        $('navScope').textContent = selected ? '仅切换查看 · 导出预览含全部 '+tables.length+' 表' : '';
+        $('navAll').setAttribute('aria-pressed',String(!selected));
+        links.innerHTML = '';
+        for(const {table,res} of tables) {
+            const button = createEl('button','sm');
+            button.type = 'button';
+            button.dataset.name = table.name;
+            button.textContent = table.name+' · '+(res.totalRows ?? res.rows.length).toLocaleString('zh-CN');
+            button.title = table.name+' · 仅切换查看范围，不改变导出';
+            button.setAttribute('aria-pressed',String(selected===table.name));
+            button.onclick = ()=>this.navigateTable(table.name);
+            links.appendChild(button);
+        }
+        this.filterTableLinks();
+        const target = this._navTarget ?? focused;
+        if(target!==undefined) {
+            const button = [...links.children].find(b=>b.dataset.name===target) || $('navAll');
+            button.focus({preventScroll:true});
+            button.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+    },
     showOnlyJoin(name) {
         const cardId = Store.getDocument()?.id;
         const previous = this._joinOnly;
@@ -1298,9 +1426,14 @@ validflag Time      Level   Message                 Code
     },
 
     buildColumnHeaderTable(t, res, tIdx, colFilters={}) {
+        this.columnWidths ??= new WeakMap();
+        const doc = Store.getDocument();
+        if(!this.columnWidths.has(doc)) this.columnWidths.set(doc,new Map());
+        const widths = this.columnWidths.get(doc);
+        if(!widths.has(t.name)) widths.set(t.name,new Map());
         return TableBuilder.buildColumnHeaderTable(t, res, tIdx, colFilters,
             (tableName, colName, anchorEl) => this.activateHeader(t, colName, anchorEl),
-            (tableName, colName) => FilterController.clearColumn(tableName, colName)
+            (tableName, colName) => FilterController.clearColumn(tableName, colName), widths.get(t.name)
         );
     },
 
@@ -1450,6 +1583,11 @@ validflag Time      Level   Message                 Code
         this.rendered = []; Select.clear();
         TableRegistry.setPreview([]);this.updateWorkspaceSummary();
         this.syncPreviewTablePicker([], false);
+        if($('tableNav')) $('tableNav').hidden = true;
+        if($('fieldPanel')) $('fieldPanel').hidden = true;
+        this.fieldHeaders = null;
+        if($('fieldMatches')) $('fieldMatches').innerHTML = '';
+        if($('layoutMenu')) $('layoutMenu').hidden = true;
         const doc = Store.getDocument();
         if(!doc) {
             const hasProject = !!Store.getActiveProject();
@@ -1512,10 +1650,16 @@ validflag Time      Level   Message                 Code
         // Retain displayed columns for the column picker. QueryService owns full export results.
         this.rendered = processedTables.map(({table, res}) => ({name:table.name, ...res}));
         const singleTableView = this.shouldUseSingleTableView(combined);
-        const isolated = this._joinOnly?.cardId === Store.getDocument()?.id &&
+        const isolated = (!singleTableView || !this._joinOnly?.navigation) && this._joinOnly?.cardId === Store.getDocument()?.id &&
             combined.some(table=>table.name === this._joinOnly.name) ? this._joinOnly : null;
         this._joinOnly = isolated;
         const activeTableName = this.syncPreviewTablePicker(combined,singleTableView && !isolated);
+        if($('layoutMenu')) $('layoutMenu').hidden = false;
+        this.renderTableNav(singleTableView ? [] : processedTables,isolated?.name);
+        if(this._navTarget!==undefined) {
+            div.scrollTop = 0;
+            delete this._navTarget;
+        }
         const visibleTable = isolated?.name || activeTableName;
         const tablesToRender = isolated || singleTableView
             ? processedTables.filter(({table}) => table.name === visibleTable).slice(0, 1)
@@ -1526,7 +1670,7 @@ validflag Time      Level   Message                 Code
         tablesToRender.forEach(({table:t, res, tIdx}) => {
             const colFilters = (ui.columnFilters && ui.columnFilters[t.name]) || {};
             const filterCount = Object.values(colFilters).filter(v => (v ?? '').toString().trim()).length;
-            const isCollapsed = ui.collapsedTables && ui.collapsedTables[t.name];
+            const isCollapsed = ui.collapsedTables && ui.collapsedTables[t.name] && t.name !== pendingJoin?.name;
 
             const card = createEl('div', 'table-container');
             const meta = createEl('div', 'table-meta');
@@ -1669,11 +1813,12 @@ validflag Time      Level   Message                 Code
             div.appendChild(card);
         });
         JoinEditor.syncHeaders();
+        this.syncFieldPanel(div,tablesToRender);
         if(joinHeader && !ModalController.activeContainer) {
             joinHeader.focus({preventScroll:true});
             if(joinHeader.dataset.joinFocus === pendingJoin?.name) {
                 this._joinFocus = null;
-                joinHeader.scrollIntoView({block:'nearest'});
+                joinHeader.scrollIntoView({block:'start',behavior:'instant'});
             }
         }
     },

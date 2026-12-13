@@ -662,6 +662,7 @@ const JoinEditor = {
 
     /* ── ON conditions (rels) ── */
     renderRels() {
+        $('jeKeyOrigin').hidden = true;
         const opts = (name,side) => {
             const search = $('jeKeySearch'+side.toUpperCase()).value.trim().toLowerCase();
             const selected = new Set(this.state.rels.map(rel => rel[side]));
@@ -702,6 +703,7 @@ const JoinEditor = {
                 selectSavedValue(select, relation[side], this.sourceErrors[side] ? '来源不可用' : '字段缺失');
                 select.onchange = () => {
                     this.rememberKeyChoice();
+                    $('jeKeyOrigin').hidden = true;
                     relation[side] = select.value;
                     this.markDirty();
                     this.updateRelMeta();
@@ -788,6 +790,46 @@ const JoinEditor = {
         list.querySelector('input')?.focus();
     },
 
+    // Restrict automatic matches to a single unambiguous choice. Never submit it.
+    prefillKeys(suggestions) {
+        if(!$('joinModal').classList.contains('from-headers') || this.state.dirty ||
+            this.state.rels.length!==1 || this.state.rels.some(rel=>rel.l || rel.r)) return;
+        const cfg = this.getCurrentConfig();
+        const raw = [...this.sources.values()].filter(source=>source.ref.kind==='table').map(source=>source.source);
+        const views = Store.getViews();
+        const matches = new Set();
+        for(const view of views) {
+            if(typeof view.on!=='string' || !view.on || view.left!==cfg.left || view.right!==cfg.right) continue;
+            if(['left','right'].every(side=>{
+                const {table,view:source} = Joiner.findSource(raw,views,view[side],view[side+'Ref']);
+                return (table || source) === this.getSource($(side==='left'?'jeLeftTable':'jeRightTable').value).source;
+            })) matches.add(view.on);
+        }
+        let rels, message;
+        if(matches.size===1) {
+            rels = [...matches][0].split(',').map(pair=>{
+                const [l,r] = pair.split('=').map(x=>x.trim());
+                return {l,r};
+            });
+            message = '已沿用已保存视图的匹配条件，请核对';
+        } else if(!matches.size && suggestions.length) {
+            const [best,next] = suggestions;
+            if(best.common<3 || best.leftMatches!==best.leftSampled || best.rightDuplicates ||
+                best.score<12 || (next && best.score-next.score<3)) return;
+            rels = [{l:best.l,r:best.r}];
+            message = '已按样本推荐匹配字段，请核对';
+        }
+        if(!rels || relationSyntaxIssue(rels) || rels.some(({l,r})=>
+            !this.getSource($('jeLeftTable').value).headers.includes(l) ||
+            !this.getSource($('jeRightTable').value).headers.includes(r))) return;
+        const focus = $('jeRelContainer').contains(document.activeElement);
+        this.state.rels = rels;
+        this.renderRels();
+        $('jeKeyOrigin').textContent = message;
+        $('jeKeyOrigin').hidden = false;
+        this.updateAll();
+        if(focus) this.focusRel(0);
+    },
     async loadSuggestions(left, right) {
         const box = $('jeKeySuggestions');
         $('jeTrialHint').hidden = true;
@@ -803,6 +845,7 @@ const JoinEditor = {
         try {
             const suggestions = await TableRegistry.getJoinSuggestions(this.getCurrentConfig(),request.signal,this.state.steps);
             if(this._suggestionRequest !== request) return;
+            this.prefillKeys(suggestions);
             if(!suggestions.length) {
                 box.textContent = '样本中没有明确的候选，请手动选择匹配字段。';
                 return;
@@ -828,6 +871,7 @@ const JoinEditor = {
                 box.appendChild(row);
             }
             this.updateSuggestionButtons();
+            if(!$('jeKeyOrigin').hidden && suggestions.length===1) box.closest('details').open = false;
         } catch(error) {
             if(this._suggestionRequest === request && error.name !== 'AbortError') {
                 box.textContent = `无法推荐关联键：${error.message} `;

@@ -157,6 +157,53 @@ const TableBuilder = {
         return table;
     },
 
+    attachColumnSizing(table, headerRow, headers, widths) {
+        const apply = (index,width) => {
+            const field = headers[index];
+            const size = width == null ? null : Math.max(56,Math.min(1200,Math.round(width)));
+            if(size === null) widths.delete(field);
+            else widths.set(field,size);
+            for(const row of table.rows) {
+                const cell = row.cells[index];
+                if(!cell) continue;
+                cell.classList.toggle('manual-width',size!==null);
+                if(size===null) cell.style.removeProperty('--manual-width');
+                else cell.style.setProperty('--manual-width',size+'px');
+            }
+        };
+        headers.forEach((field,index)=>{
+            const heading = headerRow.children[index];
+            if(widths.has(field)) apply(index,widths.get(field));
+            const grip = createEl('span','column-grip');
+            grip.title = '拖动调宽，双击恢复自动列宽';
+            grip.setAttribute('aria-hidden','true');
+            grip.onclick = event => event.stopPropagation();
+            grip.ondblclick = event => { event.stopPropagation(); apply(index,null); };
+            grip.onpointerdown = event => {
+                if(event.button!==0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                grip.setPointerCapture(event.pointerId);
+                grip.classList.add('dragging');
+                const start = event.clientX, width = heading.offsetWidth;
+                grip.onpointermove = move => {
+                    if(move.pointerId===event.pointerId) apply(index,width+move.clientX-start);
+                };
+                grip.onlostpointercapture = () => {
+                    grip.onpointermove = null;
+                    grip.classList.remove('dragging');
+                };
+            };
+            heading.appendChild(grip);
+            heading.addEventListener('keydown',event=>{
+                if(!event.altKey || !['ArrowLeft','ArrowRight','Home'].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                apply(index,event.key==='Home' ? null : heading.offsetWidth+(event.key==='ArrowLeft' ? -24 : 24));
+            });
+        });
+    },
+
     /**
      * Build a standard column-header preview <table>.
      * Each column in `headers` becomes a <th>; data rows follow.
@@ -171,7 +218,7 @@ const TableBuilder = {
      * @param {function} onFilterClear  (tableName, colName) => void
      * @returns {HTMLTableElement}
      */
-    buildColumnHeaderTable(t, res, tIdx, colFilters, onFilterClick, onFilterClear) {
+    buildColumnHeaderTable(t, res, tIdx, colFilters, onFilterClick, onFilterClear, widths) {
         const tbl = createEl('table');
         tbl.tabIndex = -1;
         tbl.dataset.idx = tIdx;
@@ -250,6 +297,7 @@ const TableBuilder = {
             tbody.appendChild(tr);
         });
         tbl.appendChild(tbody);
+        if(widths) this.attachColumnSizing(tbl,thRow,res.headers,widths);
         return tbl;
     },
 

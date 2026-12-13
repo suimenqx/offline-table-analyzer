@@ -64,6 +64,9 @@ The defining constraints are:
 
 ### JOIN
 
+- Dock the quick editor on wide desktops while keeping the source visible and showing live samples. Retain the compact modal for smaller windows. Scroll the saved result to the top of the preview when space permits.
+- A new header-based match can prefill a unique saved relationship for the same ordered pair of sources, including compound keys. Conflicting saved definitions require a manual choice. In the absence of saved keys, require a strong, distinct candidate with at least three common values, full sampled coverage and no sampled duplicates on the right. Show the basis of the prefill and require user confirmation. Never replace manual changes.
+
 - Raw table or existing view as either source.
 - Start a JOIN from the preview header by picking output fields. Keep the first source on the left and request matching keys only after a field from a second source is chosen. Default to LEFT, preserve the selected output order, and allow switching to the full editor. Cancelling the match step returns to the first source's draft. Only saved views persist.
 - While editing a JOIN in the preview, activate column or row headers to toggle fields instead of filtering. Show the retained source by name. Confirming keys returns to an editable sample, where users can add and remove fields, double-click or press F2 to rename, and drag or press Alt+Left/Right to reorder. Save through the existing checks. Selecting a field from another source adds a match step in the same draft. Previously unselected fields may serve as keys. Each step uses the complete preceding result. Save all steps together and expose only the final view by default. Continue JOIN remains available for using a separately saved result.
@@ -77,6 +80,10 @@ The defining constraints are:
 - Cycle protection and unsaved-change confirmation.
 
 ### Preview and movement of results
+
+- Size short columns to their content. The display menu can stretch tables or switch to compact rows. In column-header mode, drag the right edge or use Alt+Left/Right to adjust one column. Double-click the edge or use Alt+Home to restore automatic sizing. Width changes are local to the open page and card, with no effect on source values, copy or Excel.
+- On multi-table previews, navigate between all results and individual tables by name. Search the navigation list and use Enter for the first match. The large-data path retains its existing single-table selector. Preview navigation does not restrict the export to one table. Show the all-pages export scope when isolated.
+- On wide desktops, the data sidebar finds visible fields by column or qualified name. Activation uses the same filter or draft action as a table header. Where the viewed table has a rule target, offer a shortcut to that table's rules.
 
 - Column-header and transposed row-header orientations per table.
 - Visual rectangular selection in either orientation.

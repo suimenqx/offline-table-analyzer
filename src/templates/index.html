@@ -130,6 +130,16 @@
                             <button id="cancelJobBtn" class="sm" type="button">取消操作</button>
                         </div>
                 </section>
+                <section id="fieldPanel" hidden aria-label="查找预览字段">
+                    <div class="field-panel-head">
+                        <label for="fieldFinder">查找字段</label>
+                        <button id="fieldRules" type="button" class="sm text-button" hidden>本表规则</button>
+                    </div>
+                    <input type="search" id="fieldFinder" placeholder="字段名或表名.字段名" autocomplete="off">
+                    <div class="field-hint"><span>选择字段进行筛选</span><span>选择字段加入或移出草稿</span></div>
+                    <div id="fieldMatches"></div>
+                    <small id="fieldCount" role="status"></small>
+                </section>
             </div>
 
             <div class="sidebar-pane" data-tab="config">
@@ -307,6 +317,15 @@
             <div class="visually-hidden" id="analysisState" role="status" aria-live="polite">等待解析</div>
             <div class="subbar-actions">
                 <button class="sm tonal" id="startJoinDraft" type="button" aria-label="新建关联" aria-controls="joinDraft" hidden>＋ 新建关联</button>
+                <details id="layoutMenu" class="tools-menu" data-menu hidden>
+                    <summary>显示 <span class="menu-chevron" aria-hidden="true"></span></summary>
+                    <div class="tools-popover" role="group" aria-label="表格显示">
+                        <label class="menu-setting">紧凑行距<input id="compactRows" type="checkbox"></label>
+                        <label class="menu-setting">铺满窗口<input id="stretchTables" type="checkbox"></label>
+                        <button type="button" id="resetWidths">恢复自动列宽</button>
+                        <p>拖动列头右边缘调宽，双击恢复。聚焦表头后按 Alt + 左右键调整，Alt + Home 恢复。</p>
+                    </div>
+                </details>
                 <div class="preview-table-picker" id="previewTablePicker">
                     <label for="previewTableSelect" class="muted">查看表</label>
                     <select id="previewTableSelect" class="compact-select" title="大数据模式下选择要查看的表"></select>
@@ -324,6 +343,12 @@
             </div>
             <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
         </div>
+        <nav id="tableNav" aria-label="预览表导航" hidden>
+            <button type="button" id="navAll" class="sm">全部表</button>
+            <div id="tableLinks"></div>
+            <span id="navScope" hidden></span>
+            <input type="search" id="tableNavSearch" aria-label="搜索预览表" placeholder="查找表，回车查看">
+        </nav>
         <div class="join-warning" id="joinWarning" role="status" hidden></div>
         <div id="draftRecovery" hidden role="status">
             <span>当前工程有暂存的关联草稿。恢复原来的来源后可继续编辑。</span>
@@ -467,6 +492,7 @@
             <div class="join-setup">
                 <section class="join-section">
                     <h3 id="jeQuestion"></h3>
+                    <p id="jeKeyOrigin" role="status" hidden></p>
                     <h3 id="jeSources" tabindex="-1">表与关联条件</h3>
                     <p class="muted join-scope">按来源全量记录关联，预览筛选在关联后生效。</p>
                     <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
