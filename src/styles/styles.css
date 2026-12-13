@@ -388,6 +388,15 @@
             .join-jumps { order:1; width:100%; }
             .join-jumps button { flex:1; padding:0 4px; }
         }
+        #joinModal:not(.from-headers) :is(#jeQuestion,#jeExpandDraft,#jePicked),
+        #joinModal.from-headers :is(.join-jumps,#jeSources,#jeSourceSearch,.join-table-pair,.join-details),
+        #joinModal.from-headers .join-section:has(#jeFields),
+        #joinModal.from-headers .join-output:has(#jeColumns) { display:none; }
+        .from-headers .join-shell { width:min(1050px,100%); height:min(680px,94dvh); }
+        .from-headers .join-body { grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr); }
+        #jeQuestion { overflow-wrap:anywhere; }
+        #jePicked { display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:12px; color:var(--text-mid); max-height:90px; overflow:auto; flex:none; }
+        #jePicked span { overflow-wrap:anywhere; background:var(--bg-elevated); padding:4px 7px; border-radius:5px; color:var(--text-strong); }
         .join-head { border-bottom:1px solid var(--border); }
         .join-symbol { position:relative; width:37px; height:37px; flex:none; border-radius:10px; background:#153f3b; }
         .join-symbol::before, .join-symbol::after { content:""; position:absolute; top:11px; width:13px; height:13px; border-radius:50%; border:2px solid #ace2d8; }
@@ -722,6 +731,22 @@
         [aria-checked="true"] > .switch-track { background: var(--primary); }
         input:checked + .switch-track::after,
         [aria-checked="true"] > .switch-track::after { transform: translateX(10px); }
+        #joinDraft[hidden], #draftPicker[hidden], #startJoinDraft[hidden] { display:none; }
+        #joinDraft { flex:none; max-height:42vh; overflow:auto; padding:8px 16px 12px; border-bottom:1px solid var(--border); background:var(--bg-card); }
+        .draft-title, .draft-filters, #draftFields { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+        .draft-title { font-size:13px; margin-bottom:6px; }
+        #draftHint, .draft-columns small { color:var(--text-mid); font-size:12px; font-weight:400; }
+        #cancelJoinDraft { margin-left:auto; }
+        .draft-columns { overflow:auto; border:1px solid var(--border); border-radius:8px; }
+        .draft-columns table { cursor:default; min-width:0; }
+        .draft-columns th { position:static; vertical-align:middle; padding:6px 10px; border:0; border-right:1px solid var(--border); }
+        .draft-columns small { display:block; }
+        .draft-columns .icon-btn { height:22px; width:22px; margin-left:6px; }
+        .draft-filters { margin:8px 0; }
+        .draft-filters > * { flex:1 1 150px; min-width:0; max-width:320px; height:32px; font:inherit; font-size:13px; border:1px solid var(--border); border-radius:7px; color:var(--text-strong); background:var(--bg-input); padding:0 9px; }
+        #draftFields { max-height:104px; overflow:auto; font-size:12px; gap:5px; }
+        #draftFields button { max-width:100%; white-space:normal; height:auto; min-height:28px; overflow-wrap:anywhere; }
+        #draftFields button[aria-pressed=true] { color:var(--primary); background:var(--primary-soft); border-color:currentColor; }
         .workspace-subbar { min-height: 44px; padding: 6px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-app)); }
         .workspace-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; flex: 1 1 230px; min-width: 0; }
         .workspace-summary strong { font-size: 12px; }

@@ -371,6 +371,7 @@ const App = {
         const title = $('workspaceTitle');
         const summary = $('datasetSummary');
         const project = Store.getActiveProject();
+        JoinEditor.syncDraft();
         if(title) title.textContent = project ? `${project.title} · 表池` : '工作区为空';
         const cards = (project?.cardIds || []).map(id => Store.getCard(id)).filter(Boolean);
         const visibleCount = cards.filter(card => card.visible !== false).length;

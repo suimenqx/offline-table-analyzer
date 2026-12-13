@@ -306,6 +306,7 @@
             </div>
             <div class="visually-hidden" id="analysisState" role="status" aria-live="polite">等待解析</div>
             <div class="subbar-actions">
+                <button class="sm tonal" id="startJoinDraft" type="button" aria-label="新建关联" aria-controls="joinDraft" hidden>＋ 新建关联</button>
                 <div class="preview-table-picker" id="previewTablePicker">
                     <label for="previewTableSelect" class="muted">查看表</label>
                     <select id="previewTableSelect" class="compact-select" title="大数据模式下选择要查看的表"></select>
@@ -324,6 +325,25 @@
             <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
         </div>
         <div class="join-warning" id="joinWarning" role="status" hidden></div>
+        <section id="joinDraft" aria-label="关联草稿" hidden>
+            <div class="draft-title">
+                <strong>新建 JOIN 视图</strong>
+                <span id="draftHint" role="status"></span>
+                <button class="sm text-button" id="cancelJoinDraft" type="button">取消新建</button>
+            </div>
+            <div class="draft-columns">
+                <table aria-label="已选输出字段"><thead><tr id="draftHeaders">
+                    <th scope="col"><button id="draftAdd" class="sm tonal" type="button" aria-expanded="false" aria-controls="draftPicker" aria-label="选择字段">＋ 选择字段</button></th>
+                </tr></thead></table>
+            </div>
+            <div id="draftPicker" hidden>
+                <div class="draft-filters">
+                    <select id="draftSource" aria-label="字段来源表"></select>
+                    <input id="draftSearch" type="search" placeholder="搜索字段" aria-label="搜索来源字段" autocomplete="off">
+                </div>
+                <div id="draftFields" role="group" aria-label="可选字段"></div>
+            </div>
+        </section>
         <div class="preview-area" id="previewArea" aria-live="polite"></div>
         <footer class="statusbar">
             <div class="statusbar-group">
@@ -414,6 +434,7 @@
     <div class="join-shell">
         <header class="join-head">
             <div class="join-heading"><span class="join-symbol" aria-hidden="true"></span><h2 id="jeTitle">新建 JOIN 视图</h2><span id="jeDirty" hidden>未保存</span></div>
+            <button id="jeExpandDraft" class="sm tonal" type="button">更多设置与选列</button>
             <nav class="join-jumps" aria-label="定位 JOIN 设置">
                 <button type="button" data-jump="jeSources">来源</button>
                 <button type="button" data-jump="jeKeys">匹配</button>
@@ -426,6 +447,7 @@
         <div class="join-body">
             <div class="join-setup">
                 <section class="join-section">
+                    <h3 id="jeQuestion"></h3>
                     <h3 id="jeSources" tabindex="-1">表与关联条件</h3>
                     <p class="muted join-scope">按来源全量记录关联。预览筛选在关联之后应用。</p>
                     <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
@@ -504,6 +526,7 @@
                 <details class="join-details"><summary>查看来源依赖</summary><div id="jeDependency"></div></details>
             </div>
             <aside class="join-result" aria-label="JOIN 结果">
+                <div id="jePicked" aria-label="表头已选字段"></div>
                 <section class="join-stats">
                     <div class="join-stats-head"><h3 id="jeStats" tabindex="-1">匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
                     <div id="jePreview" role="status" aria-live="polite"></div>

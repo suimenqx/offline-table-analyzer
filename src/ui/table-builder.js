@@ -3,6 +3,25 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
    preview tables. Extracted from app.js to keep the App orchestrator lean. */
 
 const TableBuilder = {
+    renderJoinHeaders(row, source, fields, remove) {
+        const add = row.lastElementChild;
+        for(const header of row.querySelectorAll('th:not(:last-child)')) header.remove();
+        for(const field of fields) {
+            const th = createEl('th');
+            th.scope = 'col';
+            const name = createEl('small');
+            name.textContent = source;
+            const button = createEl('button','sm icon-btn');
+            button.type = 'button';
+            button.textContent = '×';
+            button.setAttribute('aria-label',`移除 ${source}.${field}`);
+            button.onclick = () => remove(field);
+            th.append(name,field,button);
+            row.insertBefore(th,add);
+        }
+        add.scrollIntoView({block:'nearest',inline:'nearest'});
+    },
+
     buildSortControls(table, sort, onSortChange) {
         const controls = createEl('span', 'table-sort');
         controls.setAttribute('role','group');
