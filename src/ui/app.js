@@ -277,8 +277,7 @@ const App = {
         this.bindSidebar(); this.bindAccordions();
         this.bind(); this.renderTabs(); this.loadDoc();
         if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches) {
-            $('sidebar').classList.add('collapsed');
-            $('sidebarToggle').setAttribute('aria-expanded', 'false');
+            this.setSidebarExpanded(false);
         }
 
         // Picker Logic
@@ -739,6 +738,7 @@ const App = {
             const active = btn.dataset.tabBtn === next;
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            btn.tabIndex = active ? 0 : -1;
         });
         panes.forEach(pane => {
             pane.classList.toggle('active', pane.dataset.tab === next);
@@ -752,13 +752,26 @@ const App = {
         this.applySidebarTab(tabName, true);
     },
 
+    setSidebarExpanded(expanded) {
+        const sidebar = $('sidebar');
+        const toggle = $('sidebarToggle');
+        const mobile = $('toggleSidebarMobileBtn');
+        sidebar.classList.toggle('collapsed', !expanded);
+        toggle.title = expanded ? '折叠控制面板' : '展开控制面板';
+        toggle.setAttribute('aria-label', toggle.title);
+        toggle.setAttribute('aria-expanded', String(expanded));
+        mobile?.setAttribute('aria-expanded', String(expanded));
+        if(!expanded && mobile?.offsetWidth && sidebar.contains(document.activeElement)) mobile.focus();
+    },
+
     bindSidebar() {
         const sidebar = $('sidebar');
         const toggle = $('sidebarToggle');
-        const toggleSidebar = () => {
-            if(!sidebar) return;
-            sidebar.classList.toggle('collapsed');
-            if(toggle) toggle.setAttribute('aria-expanded', sidebar.classList.contains('collapsed') ? 'false' : 'true');
+        const toggleSidebar = () => this.setSidebarExpanded(sidebar.classList.contains('collapsed'));
+        const mobile = $('toggleSidebarMobileBtn');
+        if(mobile) mobile.onclick = () => {
+            toggleSidebar();
+            if(!sidebar.classList.contains('collapsed')) sidebar.querySelector('[data-tab-btn][aria-selected="true"]')?.focus();
         };
         if($('persistRawToggle'))$('persistRawToggle').onchange=e=>dispatch('ui:persistRaw',{enabled:e.target.checked});
         if($('cancelJobBtn'))$('cancelJobBtn').onclick=()=>{
@@ -777,21 +790,25 @@ const App = {
                 e.stopPropagation();
             };
         }
-        const hint = sidebar ? sidebar.querySelector('.collapse-hint') : null;
-        if(hint) hint.onclick = () => sidebar.classList.remove('collapsed');
-
         const handleSidebarTabClick = e => {
             const btn = e.target.closest('[data-tab-btn]');
             if(!btn) return;
             e.preventDefault();
             e.stopPropagation();
-            if(sidebar && sidebar.classList.contains('collapsed')) sidebar.classList.remove('collapsed');
+            if(sidebar.classList.contains('collapsed')) this.setSidebarExpanded(true);
             this.applySidebarTab(btn.dataset.tabBtn, true);
         };
-        const tabs = document.querySelector('.sidebar-tabs');
-        if(tabs) tabs.onclick = handleSidebarTabClick;
-        document.querySelectorAll('[data-tab-btn]').forEach(btn => {
+        const tabs = Array.from(document.querySelectorAll('[data-tab-btn]'));
+        tabs.forEach((btn, index) => {
             btn.onclick = handleSidebarTabClick;
+            btn.onkeydown = event => {
+                const next = {ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:tabs.length-1}[event.key];
+                if(next === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+                event.preventDefault();
+                const target = tabs[(next + tabs.length) % tabs.length];
+                target.click();
+                target.focus();
+            };
             btn.disabled = false;
             btn.removeAttribute('disabled');
             btn.setAttribute('type', 'button');
@@ -956,10 +973,7 @@ validflag Time      Level   Message                 Code
             dispatch('ui:set', { key:'previewTable', value:previewTable });
             dispatch('ui:set', { key:'tablePages', value:tablePages });
         };
-        if($('toggleSidebarMobileBtn')) $('toggleSidebarMobileBtn').onclick = () => {
-            const sidebar = $('sidebar');
-            if(sidebar) sidebar.classList.toggle('collapsed');
-        };
+
         if($('clearLocalDataBtn')) $('clearLocalDataBtn').onclick = async () => {
             if(!confirm('确定清除本浏览器中保存的全部工作区数据？建议先备份工作区。')) return;
             if(await dispatch('workspace:clearLocal')) {
@@ -1444,11 +1458,25 @@ validflag Time      Level   Message                 Code
             if(confirmation) return;
             div.innerHTML = `<div class="empty">
                 <div class="empty-visual" aria-hidden="true">${'<span></span>'.repeat(9)}</div>
-                <div class="preview-empty-title">导入数据开始分析</div>
-                <div class="preview-empty-hint">在「数据源」中粘贴原文或导入文件。点击「解析」可立即预览。</div>
-                <button class="tonal" type="button" onclick="document.getElementById('sampleLink').click()">加载示例数据</button>
-            </div>`; 
-            return; 
+                <div class="preview-empty-title">从表格数据开始</div>
+                <div class="preview-empty-hint">在原文框粘贴数据，按 Ctrl / ⌘ + Enter 立即解析。</div>
+                <div class="preview-start-actions">
+                    <button class="primary" type="button" data-start="source">定位到原文</button>
+                    <button type="button" data-start="file">导入文件</button>
+                    <button class="text-button" type="button" data-start="sample">加载示例数据</button>
+                </div>
+            </div>`;
+            const start = div.querySelector('.preview-start-actions');
+            if(start) start.onclick = event => {
+                const action = event.target.dataset.start;
+                if(!action) return;
+                this.setSidebarExpanded(true);
+                this.setSidebarTab('data');
+                if(action === 'source') $('rawInput').focus();
+                if(action === 'file') $('importSourceBtn').click();
+                if(action === 'sample') $('sampleLink').click();
+            };
+            return;
         }
         
         const ui = Store.getActiveUI();

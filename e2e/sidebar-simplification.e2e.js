@@ -134,3 +134,34 @@ test('规则面板用语精简，共用语法入口支持键盘并恢复焦点',
   await page.keyboard.press('Escape');
   await expect(page.locator('#ruleHelpBtn')).toBeFocused();
 });
+
+test('空白预览可直接定位原文或导入文件，侧栏展开状态保持同步', async ({page}) => {
+  const toggle = page.locator('#sidebarToggle');
+  await page.locator('#sidebarConfigTabBtn').click();
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('展开控制面板',{timeout:1500});
+  const preview = page.locator('#previewArea');
+  await preview.getByRole('button',{name:'定位到原文'}).press('Enter');
+  await expect(page.locator('#rawInput')).toBeFocused();
+  await expect(toggle).toHaveAccessibleName('折叠控制面板');
+  const chooser = page.waitForEvent('filechooser');
+  await preview.getByRole('button',{name:'导入文件'}).click();
+  await (await chooser).setFiles({name:'data.csv',mimeType:'text/csv',buffer:Buffer.from('id,name\n1,A')});
+  await expect(page.locator('#rawInput')).toHaveValue('id,name\n1,A');
+});
+
+test('窄屏侧栏可从键盘展开、切换面板并收起', async ({page}) => {
+  await page.setViewportSize({width:600,height:800});
+  await page.reload();
+  const open = page.locator('#toggleSidebarMobileBtn');
+  await expect(open).toHaveAttribute('aria-expanded','false');
+  await open.press('Enter');
+  await expect(open).toHaveAttribute('aria-expanded','true',{timeout:1500});
+  await expect(page.locator('#sidebarDataTabBtn')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#sidebarConfigTabBtn')).toBeFocused();
+  await expect(page.locator('#sidebarConfigTabBtn')).toHaveAttribute('aria-selected','true');
+  await page.locator('#sidebarToggle').press('Enter');
+  await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute('aria-expanded','false');
+});
