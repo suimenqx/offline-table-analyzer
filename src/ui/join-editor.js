@@ -44,6 +44,22 @@ const JoinEditor = {
 
     init() {
         ViewManager.setEditCallback(idx => this.open(idx));
+        for(const button of $('joinModal').querySelectorAll('[data-jump]')) {
+            button.onclick = () => {
+                const heading = $(button.dataset.jump);
+                heading.focus({preventScroll:true});
+                heading.scrollIntoView({block:'start',inline:'nearest'});
+            };
+        }
+        $('jePreview').onclick = event => {
+            const button = event.target.closest('[data-diagnostic]');
+            if(!button) return;
+            const picker = $('jeDiagnosticKind');
+            picker.value = button.dataset.diagnostic;
+            this.renderDiagnostics();
+            picker.focus({preventScroll:true});
+            $('jeDiagnosticControls').scrollIntoView({block:'nearest'});
+        };
         $('jeCancel').onclick = () => this.close();
         $('jeSave').onclick = () => this.save();
         $('jeEnabled').onchange = () => { this.markDirty(); this.updateSaveState(); };
@@ -1076,6 +1092,7 @@ const JoinEditor = {
         if(request.select === select && request.outputIssue === issue) return;
         request.select = select;
         request.outputIssue = issue;
+        this.renderDiagnostics();
         const box = $('jeSample');
         if(issue) {
             $('jeSampleCount').textContent = '';
@@ -1093,9 +1110,22 @@ const JoinEditor = {
         if(request.type !== type) {
             const stats = Joiner.summarizeInspection(request.inspection,type);
             const n = value => value.toLocaleString('zh-CN');
-            const coverage = `${n(stats.leftMatched)}/${n(stats.leftRows)}`;
-            const metrics = [['输出行数',n(stats.outRows)],['左表已匹配',coverage],['匹配对数',n(stats.matched)],
-                ['左表未匹配',n(stats.leftOnly)],['右表未匹配',n(stats.rightOnly)]];
+            const pairs = `${n(stats.matched)} 对匹配`;
+            const left = `${n(stats.leftOnly)} 行左表未匹配`;
+            const right = `${n(stats.rightOnly)} 行右表未匹配`;
+            const breakdown = ({
+                left:[pairs,left], right:[pairs,right], full:[pairs,left,right], inner:[pairs],
+                semi:[`${n(stats.leftMatched)} 行左表记录，每行只保留一次`],
+                anti:[`仅保留 ${left}记录`]
+            }[type] || [pairs]).join(' ＋ ');
+            const ratio = stats.leftMatched / stats.leftRows;
+            const coverage = !stats.leftRows ? '—'
+                : ratio > 0 && ratio < 0.001 ? '&lt;0.1%'
+                : ratio < 1 && ratio > 0.999 ? '&gt;99.9%'
+                : ratio.toLocaleString('zh-CN',{style:'percent',maximumFractionDigits:1});
+            const inspect = (kind,label,count) => request.inspection.examples && count
+                ? `<button type="button" class="join-inspect" data-diagnostic="${kind}" aria-label="查看${label}样例">${label} ${n(count)} ›</button>`
+                : `<span>${label} ${n(count)}</span>`;
             const notes = [];
             if(stats.leftMultiple) {
                 const effect = ['semi','anti'].includes(type) ? '。' : '，在结果中展开为多行。';
@@ -1103,12 +1133,19 @@ const JoinEditor = {
             }
             if(stats.blankMatched) notes.push(`${n(stats.blankMatched)} 条左表记录通过含空值的键匹配。有效键匹配 ${n(stats.leftMatched-stats.blankMatched)} 条。`);
             if(!stats.matched && stats.leftRows && stats.rightRows) notes.push('两表没有匹配记录。可换一个候选键或检查对应字段的值。');
-            $('jePreview').innerHTML = `<dl class="join-metrics">${metrics.map(([label,value]) =>
-                `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`
+            $('jePreview').innerHTML = `<dl class="join-metrics">
+                <div><dt>输出行数</dt><dd>${n(stats.outRows)}</dd><dd class="join-breakdown">${breakdown}</dd></div>
+                <div><dt>左表已匹配</dt><dd>${n(stats.leftMatched)}/${n(stats.leftRows)} · ${coverage}</dd></div>
+                <div><dt>匹配对数</dt><dd>${n(stats.matched)}</dd></div>
+                </dl><div class="join-checks">
+                ${inspect('leftOnly','左表未匹配',stats.leftOnly)}
+                ${inspect('rightOnly','右表未匹配',stats.rightOnly)}
+                ${stats.leftMultiple ? inspect('duplicate','重复匹配',stats.leftMultiple) : ''}
+                ${stats.blankMatched ? inspect('blank','空键命中',stats.blankMatched) : ''}
+                </div>`
                 + notes.map(note => `<p class="join-match-note">${note}</p>`).join('');
             Object.assign(request,{type,sample:stats.sample,outRows:stats.outRows,select:null});
             $('jeDiagnosticControls').hidden = !request.inspection.examples;
-            this.renderDiagnostics();
         }
         this.renderSample(request,select);
     },
@@ -1177,6 +1214,7 @@ const JoinEditor = {
         this._statsRequest = null;
         $('jeRetry').hidden = true;
         $('jeDiagnosticControls').hidden = true;
+        $('jeDiagnosticKind').value = '';
         $('jeDiagnosticSample').replaceChildren?.();
     },
     updateDependencyInfo() {

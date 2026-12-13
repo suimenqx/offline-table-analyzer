@@ -47,6 +47,25 @@ test('enrich the current table, inspect coverage and continue through a third ta
   await expect(stats).toContainText('3/4');
   await expect(editor.locator('#jeRetry')).toBeHidden();
   await expect(stats).toContainText('2 条左表记录匹配多条右表记录');
+  await expect(stats).toContainText('5 对匹配 ＋ 1 行左表未匹配');
+  await expect(stats).toContainText('75%');
+  await editor.getByRole('button',{name:'查看重复匹配样例'}).press('Enter');
+  await expect(editor.getByLabel('查看异常键')).toHaveValue('duplicate');
+  await expect(editor.locator('#jeDiagnosticSample')).toContainText('C1');
+  await editor.getByRole('button',{name:'查看左表未匹配样例'}).click();
+  await expect(editor.locator('#jeDiagnosticSample')).toContainText('C3');
+  await editor.getByRole('button',{name:'查看右表未匹配样例'}).click();
+  await expect(editor.locator('#jeDiagnosticSample')).toContainText('C4');
+  const diagnostic = editor.locator('#jeDiagnosticSample');
+  await expect(diagnostic).toContainText('order_id');
+  await editor.locator('#jeLList input[value="order_id"]').uncheck();
+  await expect(diagnostic).not.toContainText('order_id');
+  await editor.locator('#jeLList input[value="order_id"]').check();
+  const jumps = editor.getByRole('navigation',{name:'定位 JOIN 设置'});
+  await jumps.getByText('选列').press('Enter');
+  await expect(editor.getByRole('heading',{name:'选择输出字段'})).toBeFocused();
+  await jumps.getByText('预览').click();
+  await expect(editor.getByRole('heading',{name:'匹配预览'})).toBeFocused();
   const sample = editor.getByRole('table',{name:'JOIN 结果样例'});
   await expect(sample.getByText('Ada').first()).toBeVisible();
   await expect(sample.getByText('仅左表')).toBeVisible();
@@ -109,6 +128,9 @@ test('try a replacement key, show blank matches, and find unmatched rows', async
   await expect(editor.getByLabel('条件 1 左表字段')).toHaveValue('status');
   await editor.getByRole('button',{name:'试用 customer_id = customer_id',exact:true}).click();
   await editor.getByLabel('连接方式').selectOption('anti');
+  await expect(editor.locator('#jePreview')).toContainText('仅保留 1 行左表未匹配记录');
+  await editor.getByRole('button',{name:'查看空键命中样例'}).click();
+  await expect(editor.getByLabel('查看异常键')).toHaveValue('blank');
   await editor.getByLabel('查看异常键').selectOption('blank');
   await expect(editor.getByRole('table',{name:'JOIN 异常键样例'}).locator('tbody tr')).toHaveCount(1);
   const sample = editor.getByRole('table',{name:'JOIN 结果样例'});
@@ -537,7 +559,15 @@ test('design a JOIN from the sidebar and inspect the effect before saving', asyn
   await editor.getByRole('button',{name:'使用所选同名字段'}).click();
   await expect(editor.locator('#jePreview')).toContainText('输出行数');
   await expect(editor.locator('#jePreview dd').first()).toHaveText('1');
-  await editor.getByLabel('连接方式').selectOption('full');
+  for(const [type,explanation] of [
+    ['inner','1 对匹配'],
+    ['right','1 对匹配 ＋ 1 行右表未匹配'],
+    ['semi','1 行左表记录，每行只保留一次'],
+    ['full','1 对匹配 ＋ 1 行左表未匹配 ＋ 1 行右表未匹配']
+  ]) {
+    await editor.getByLabel('连接方式').selectOption(type);
+    await expect(editor.locator('.join-breakdown')).toHaveText(explanation);
+  }
   await expect(editor.locator('#jePreview dd').first()).toHaveText('3');
   const search = editor.getByLabel('搜索右表字段');
   await search.fill('Amount');

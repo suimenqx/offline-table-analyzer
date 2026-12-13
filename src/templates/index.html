@@ -414,12 +414,19 @@
     <div class="join-shell">
         <header class="join-head">
             <div class="join-heading"><span class="join-symbol" aria-hidden="true"></span><h2 id="jeTitle">新建 JOIN 视图</h2><span id="jeDirty" hidden>未保存</span></div>
+            <nav class="join-jumps" aria-label="定位 JOIN 设置">
+                <button type="button" data-jump="jeSources">来源</button>
+                <button type="button" data-jump="jeKeys">匹配</button>
+                <button type="button" data-jump="jeFields">选列</button>
+                <button type="button" data-jump="jeStats">预览</button>
+                <button type="button" data-jump="jeColumns">列序</button>
+            </nav>
             <label class="join-name" for="jeName">视图名称 <input type="text" id="jeName" placeholder="例如：订单明细" autocomplete="off"></label>
         </header>
         <div class="join-body">
             <div class="join-setup">
                 <section class="join-section">
-                    <h3>表与关联条件</h3>
+                    <h3 id="jeSources" tabindex="-1">表与关联条件</h3>
                     <p class="muted join-scope">按来源全量记录关联。预览筛选在关联之后应用。</p>
                     <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
                     <div class="join-table-pair">
@@ -439,7 +446,7 @@
                         <span id="jeTypeHint"></span>
                     </div>
                     <div class="join-section-head">
-                        <h4>匹配字段 <small id="jeRelHint"></small></h4>
+                        <h4 id="jeKeys" tabindex="-1">匹配字段 <small id="jeRelHint"></small></h4>
                         <button class="sm text-button" id="jeAutoRel">匹配同名字段</button>
                     </div>
                     <details class="join-key-suggestions" open>
@@ -459,7 +466,7 @@
                     <p id="jeReturningToDraft" class="muted" hidden>完成上游修改后返回原关联草稿。</p>
                 </section>
                 <section class="join-section">
-                    <h3>选择输出字段</h3>
+                    <h3 id="jeFields" tabindex="-1">选择输出字段</h3>
                     <p id="jeQuickHint" class="muted" hidden>选定匹配字段后先显示少量列。勾选下方字段可补充更多列。</p>
                     <div class="join-presets" role="group" aria-label="快速选列">
                         <button type="button" class="sm" id="jeResetPreset" hidden>恢复快捷选列</button>
@@ -492,7 +499,7 @@
             </div>
             <aside class="join-result" aria-label="JOIN 结果">
                 <section class="join-stats">
-                    <div class="join-stats-head"><h3>匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
+                    <div class="join-stats-head"><h3 id="jeStats" tabindex="-1">匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
                     <div id="jePreview" role="status" aria-live="polite"></div>
                     <button class="sm" type="button" id="jeRetry" hidden>重试匹配预览</button>
                     <div id="jeDiagnosticControls" hidden>
@@ -512,7 +519,7 @@
                     <div class="join-sample" id="jeSample"></div>
                 </section>
                 <section class="join-output">
-                    <div class="join-section-head"><h3>输出列</h3><span id="jeStatus" role="status"></span></div>
+                    <div class="join-section-head"><h3 id="jeColumns" tabindex="-1">输出列</h3><span id="jeStatus" role="status"></span></div>
                     <div id="jeOrderList" class="join-order"></div>
                     <details class="join-details"><summary>排序与批量操作</summary>
                         <div class="join-order-tools">

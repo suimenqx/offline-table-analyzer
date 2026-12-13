@@ -378,6 +378,16 @@
         .join-shell h4 { font-size:13px; }
         .join-shell input[type=search], .view-toolbar input { min-width:0; width:100%; height:32px; border:1px solid var(--border); border-radius:7px; padding:0 10px; font:inherit; font-size:13px; color:var(--text-strong); background:var(--bg-card); }
         .join-head, .join-foot { padding:14px 22px; justify-content:space-between; flex:none; }
+        .join-jumps { display:flex; padding:3px; background:var(--bg-elevated); border-radius:9px; }
+        .join-jumps button { border:0; box-shadow:none; background:transparent; color:var(--text-mid); height:28px; padding:0 10px; font-size:12px; }
+        .join-jumps button:hover, .join-jumps button:focus-visible { background:var(--bg-card); color:var(--text-strong); }
+        .join-body :is(h3,h4)[tabindex] { scroll-margin-top:18px; }
+        .join-body :is(h3,h4):focus-visible { outline:2px solid var(--primary); outline-offset:3px; border-radius:3px; }
+        @media (max-width:900px) {
+            .join-head { flex-wrap:wrap; }
+            .join-jumps { order:1; width:100%; }
+            .join-jumps button { flex:1; padding:0 4px; }
+        }
         .join-head { border-bottom:1px solid var(--border); }
         .join-symbol { position:relative; width:37px; height:37px; flex:none; border-radius:10px; background:#153f3b; }
         .join-symbol::before, .join-symbol::after { content:""; position:absolute; top:11px; width:13px; height:13px; border-radius:50%; border:2px solid #ace2d8; }
@@ -446,7 +456,12 @@
         .join-match-note { margin:6px 0 0; }
         .join-metrics > div:first-child { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; border-bottom:1px solid var(--border); padding-bottom:6px; }
         .join-metrics dd { margin:0; color:var(--text-strong); font-size:16px; line-height:1.24; font-weight:650; font-variant-numeric:tabular-nums; }
-        .join-metrics > div:first-child dd { order:-1; font-size:23px; color:color-mix(in srgb, var(--success) 75%, var(--text-strong)); }
+        .join-breakdown { flex:1 1 175px; text-align:right; }
+        .join-metrics .join-breakdown { color:var(--text-mid); font-size:12px; font-weight:500; }
+        .join-checks { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:8px; }
+        .join-checks .join-inspect { height:26px; padding:0 7px; font-size:12px; border-radius:6px; color:var(--text-strong); box-shadow:none; }
+        .join-checks .join-inspect:hover { color:var(--primary); border-color:currentColor; }
+        .join-metrics > div:first-child dd:first-of-type { order:-1; font-size:23px; color:color-mix(in srgb, var(--success) 75%, var(--text-strong)); }
         #jeDiagnosticControls { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px 10px; margin-top:8px; }
         #jeDiagnosticControls label { color:var(--text-strong); }
         #jeDiagnosticKind { justify-self:end; min-width:0; width:min(100%, 15rem); height:30px; font-size:12px; }
@@ -1333,12 +1348,19 @@
     <div class="join-shell">
         <header class="join-head">
             <div class="join-heading"><span class="join-symbol" aria-hidden="true"></span><h2 id="jeTitle">新建 JOIN 视图</h2><span id="jeDirty" hidden>未保存</span></div>
+            <nav class="join-jumps" aria-label="定位 JOIN 设置">
+                <button type="button" data-jump="jeSources">来源</button>
+                <button type="button" data-jump="jeKeys">匹配</button>
+                <button type="button" data-jump="jeFields">选列</button>
+                <button type="button" data-jump="jeStats">预览</button>
+                <button type="button" data-jump="jeColumns">列序</button>
+            </nav>
             <label class="join-name" for="jeName">视图名称 <input type="text" id="jeName" placeholder="例如：订单明细" autocomplete="off"></label>
         </header>
         <div class="join-body">
             <div class="join-setup">
                 <section class="join-section">
-                    <h3>表与关联条件</h3>
+                    <h3 id="jeSources" tabindex="-1">表与关联条件</h3>
                     <p class="muted join-scope">按来源全量记录关联。预览筛选在关联之后应用。</p>
                     <input type="search" id="jeSourceSearch" aria-label="搜索来源表和视图" placeholder="搜索来源表和视图">
                     <div class="join-table-pair">
@@ -1358,7 +1380,7 @@
                         <span id="jeTypeHint"></span>
                     </div>
                     <div class="join-section-head">
-                        <h4>匹配字段 <small id="jeRelHint"></small></h4>
+                        <h4 id="jeKeys" tabindex="-1">匹配字段 <small id="jeRelHint"></small></h4>
                         <button class="sm text-button" id="jeAutoRel">匹配同名字段</button>
                     </div>
                     <details class="join-key-suggestions" open>
@@ -1378,7 +1400,7 @@
                     <p id="jeReturningToDraft" class="muted" hidden>完成上游修改后返回原关联草稿。</p>
                 </section>
                 <section class="join-section">
-                    <h3>选择输出字段</h3>
+                    <h3 id="jeFields" tabindex="-1">选择输出字段</h3>
                     <p id="jeQuickHint" class="muted" hidden>选定匹配字段后先显示少量列。勾选下方字段可补充更多列。</p>
                     <div class="join-presets" role="group" aria-label="快速选列">
                         <button type="button" class="sm" id="jeResetPreset" hidden>恢复快捷选列</button>
@@ -1411,7 +1433,7 @@
             </div>
             <aside class="join-result" aria-label="JOIN 结果">
                 <section class="join-stats">
-                    <div class="join-stats-head"><h3>匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
+                    <div class="join-stats-head"><h3 id="jeStats" tabindex="-1">匹配预览</h3><span class="join-shape" id="jeJoinShape" aria-hidden="true"><i></i></span></div>
                     <div id="jePreview" role="status" aria-live="polite"></div>
                     <button class="sm" type="button" id="jeRetry" hidden>重试匹配预览</button>
                     <div id="jeDiagnosticControls" hidden>
@@ -1431,7 +1453,7 @@
                     <div class="join-sample" id="jeSample"></div>
                 </section>
                 <section class="join-output">
-                    <div class="join-section-head"><h3>输出列</h3><span id="jeStatus" role="status"></span></div>
+                    <div class="join-section-head"><h3 id="jeColumns" tabindex="-1">输出列</h3><span id="jeStatus" role="status"></span></div>
                     <div id="jeOrderList" class="join-order"></div>
                     <details class="join-details"><summary>排序与批量操作</summary>
                         <div class="join-order-tools">
@@ -10053,6 +10075,22 @@ const JoinEditor = {
 
     init() {
         ViewManager.setEditCallback(idx => this.open(idx));
+        for(const button of $('joinModal').querySelectorAll('[data-jump]')) {
+            button.onclick = () => {
+                const heading = $(button.dataset.jump);
+                heading.focus({preventScroll:true});
+                heading.scrollIntoView({block:'start',inline:'nearest'});
+            };
+        }
+        $('jePreview').onclick = event => {
+            const button = event.target.closest('[data-diagnostic]');
+            if(!button) return;
+            const picker = $('jeDiagnosticKind');
+            picker.value = button.dataset.diagnostic;
+            this.renderDiagnostics();
+            picker.focus({preventScroll:true});
+            $('jeDiagnosticControls').scrollIntoView({block:'nearest'});
+        };
         $('jeCancel').onclick = () => this.close();
         $('jeSave').onclick = () => this.save();
         $('jeEnabled').onchange = () => { this.markDirty(); this.updateSaveState(); };
@@ -11085,6 +11123,7 @@ const JoinEditor = {
         if(request.select === select && request.outputIssue === issue) return;
         request.select = select;
         request.outputIssue = issue;
+        this.renderDiagnostics();
         const box = $('jeSample');
         if(issue) {
             $('jeSampleCount').textContent = '';
@@ -11102,9 +11141,22 @@ const JoinEditor = {
         if(request.type !== type) {
             const stats = Joiner.summarizeInspection(request.inspection,type);
             const n = value => value.toLocaleString('zh-CN');
-            const coverage = `${n(stats.leftMatched)}/${n(stats.leftRows)}`;
-            const metrics = [['输出行数',n(stats.outRows)],['左表已匹配',coverage],['匹配对数',n(stats.matched)],
-                ['左表未匹配',n(stats.leftOnly)],['右表未匹配',n(stats.rightOnly)]];
+            const pairs = `${n(stats.matched)} 对匹配`;
+            const left = `${n(stats.leftOnly)} 行左表未匹配`;
+            const right = `${n(stats.rightOnly)} 行右表未匹配`;
+            const breakdown = ({
+                left:[pairs,left], right:[pairs,right], full:[pairs,left,right], inner:[pairs],
+                semi:[`${n(stats.leftMatched)} 行左表记录，每行只保留一次`],
+                anti:[`仅保留 ${left}记录`]
+            }[type] || [pairs]).join(' ＋ ');
+            const ratio = stats.leftMatched / stats.leftRows;
+            const coverage = !stats.leftRows ? '—'
+                : ratio > 0 && ratio < 0.001 ? '&lt;0.1%'
+                : ratio < 1 && ratio > 0.999 ? '&gt;99.9%'
+                : ratio.toLocaleString('zh-CN',{style:'percent',maximumFractionDigits:1});
+            const inspect = (kind,label,count) => request.inspection.examples && count
+                ? `<button type="button" class="join-inspect" data-diagnostic="${kind}" aria-label="查看${label}样例">${label} ${n(count)} ›</button>`
+                : `<span>${label} ${n(count)}</span>`;
             const notes = [];
             if(stats.leftMultiple) {
                 const effect = ['semi','anti'].includes(type) ? '。' : '，在结果中展开为多行。';
@@ -11112,12 +11164,19 @@ const JoinEditor = {
             }
             if(stats.blankMatched) notes.push(`${n(stats.blankMatched)} 条左表记录通过含空值的键匹配。有效键匹配 ${n(stats.leftMatched-stats.blankMatched)} 条。`);
             if(!stats.matched && stats.leftRows && stats.rightRows) notes.push('两表没有匹配记录。可换一个候选键或检查对应字段的值。');
-            $('jePreview').innerHTML = `<dl class="join-metrics">${metrics.map(([label,value]) =>
-                `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`
+            $('jePreview').innerHTML = `<dl class="join-metrics">
+                <div><dt>输出行数</dt><dd>${n(stats.outRows)}</dd><dd class="join-breakdown">${breakdown}</dd></div>
+                <div><dt>左表已匹配</dt><dd>${n(stats.leftMatched)}/${n(stats.leftRows)} · ${coverage}</dd></div>
+                <div><dt>匹配对数</dt><dd>${n(stats.matched)}</dd></div>
+                </dl><div class="join-checks">
+                ${inspect('leftOnly','左表未匹配',stats.leftOnly)}
+                ${inspect('rightOnly','右表未匹配',stats.rightOnly)}
+                ${stats.leftMultiple ? inspect('duplicate','重复匹配',stats.leftMultiple) : ''}
+                ${stats.blankMatched ? inspect('blank','空键命中',stats.blankMatched) : ''}
+                </div>`
                 + notes.map(note => `<p class="join-match-note">${note}</p>`).join('');
             Object.assign(request,{type,sample:stats.sample,outRows:stats.outRows,select:null});
             $('jeDiagnosticControls').hidden = !request.inspection.examples;
-            this.renderDiagnostics();
         }
         this.renderSample(request,select);
     },
@@ -11186,6 +11245,7 @@ const JoinEditor = {
         this._statsRequest = null;
         $('jeRetry').hidden = true;
         $('jeDiagnosticControls').hidden = true;
+        $('jeDiagnosticKind').value = '';
         $('jeDiagnosticSample').replaceChildren?.();
     },
     updateDependencyInfo() {
