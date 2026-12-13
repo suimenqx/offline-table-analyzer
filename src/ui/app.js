@@ -990,6 +990,10 @@ validflag Time      Level   Message                 Code
 
         
         JoinEditor.init(name => this.rendered.find(table => table.name === name));
+        JoinEditor.resumeSession(performance.getEntriesByType('navigation')[0]?.type === 'reload');
+        window.addEventListener('pagehide',event=>{
+            if(!event.persisted) JoinEditor.leavePage();
+        });
 
         // Keyboard shortcuts — delegated to KeyboardController
         KeyboardController.init(this);

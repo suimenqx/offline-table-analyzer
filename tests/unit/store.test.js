@@ -1033,3 +1033,49 @@ describe('JOIN managed steps', () => {
     assert.equal(Store.isManagedStep(legacy),false);
   });
 });
+
+describe('JOIN tab recovery',()=>{
+  it('consumes a checkpoint once, only on reload with persistent sources',t=>{
+    const original = globalThis.sessionStorage;
+    t.after(()=>{ globalThis.sessionStorage=original; });
+    globalThis.sessionStorage=createStorageMock();
+    assert.equal(Store.save(),true);
+    const entries=[{project:'p2',schema:'[]',snapshot:{left:'Orders',fields:[]}}];
+    const take=reload=>Store.transition('join:takeSession',{reload});
+    assert.equal(Store.transition('join:leavePage',entries),true);
+    assert.deepEqual(take(true),entries);
+    assert.deepEqual(take(true),[]);
+    Store.transition('join:leavePage',entries);
+    assert.deepEqual(take(false),[]);
+    Store.state.persistRaw=false;
+    assert.equal(Store.transition('join:leavePage',entries),false);
+    assert.deepEqual(take(true),[]);
+  });
+  it('rejects a malformed checkpoint and reports a checkpoint that exceeded quota',t=>{
+    const original = globalThis.sessionStorage;
+    t.after(()=>{globalThis.sessionStorage=original;});
+    const session=globalThis.sessionStorage=createStorageMock();
+    assert.equal(Store.save(),true);
+    const entries=[{project:'p2',schema:'[]',snapshot:{left:'Orders',fields:[]}}];
+    Store.transition('join:leavePage',entries);
+    session.setItem(session.key(0),'{');
+    assert.equal(Store.transition('join:takeSession',{reload:true}),null);
+    assert.equal(session.length,0);
+    const set=session.setItem;
+    session.setItem=(key,value)=>{
+      if(value.length>10) throw new Error('quota');
+      set(key,value);
+    };
+    assert.equal(Store.transition('join:leavePage',entries),false);
+    assert.equal(Store.transition('join:takeSession',{reload:true}),null);
+    assert.equal(session.length,0);
+  });
+  it('keeps the active project usable when the tab store is unavailable',t=>{
+    const original = globalThis.sessionStorage;
+    t.after(()=>{globalThis.sessionStorage=original;});
+    globalThis.sessionStorage={getItem(){throw Error('blocked');},removeItem(){throw Error('blocked');}};
+    assert.equal(Store.transition('join:takeSession',{reload:true}),null);
+    assert.equal(Store.transition('join:leavePage',[]),false);
+    assert.equal(Store.getActiveProject().id,'p2');
+  });
+});

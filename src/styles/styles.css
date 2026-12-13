@@ -761,9 +761,12 @@
         .draft-history { display:inline-flex; gap:3px; }
         .draft-badge { color:var(--text-mid); font-size:11px; padding:3px 7px; border-radius:6px; background:var(--bg-elevated); }
         #draftRecovery:not([hidden]) { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 16px; font-size:12px; }
-        #draftRelations:not([hidden]) { margin:4px 0 8px; font-size:12px; overflow-wrap:anywhere; color:var(--text-mid); }
+        #draftPath:not([hidden]) { margin:4px 0 8px; font-size:12px; overflow-wrap:anywhere; color:var(--text-mid); }
         #draftFieldCount { font-size:11px; color:var(--text-mid); margin:4px 0; }
-        #draftRelations[hidden] { display:none; }
+        #draftChecks:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; }
+        #draftRelations { cursor:pointer; width:fit-content; color:var(--primary); }
+        #draftSteps { margin:5px 0; padding:6px 10px 6px 30px; background:var(--bg-elevated); border-radius:6px; line-height:1.75; }
+        #draftChecks[hidden], #draftPath[hidden] { display:none; }
         #draftFields button[aria-pressed=true]::before { content:'✓'; margin-right:4px; }
         #joinDraft[hidden], #draftPicker[hidden], #startJoinDraft[hidden] { display:none; }
         #joinDraft { flex:none; max-height:42vh; overflow:auto; padding:8px 16px 12px; border-bottom:1px solid var(--border); background:var(--bg-card); }

@@ -176,3 +176,62 @@ test('单个视图导出包含关联步骤，重名导入保留独立依赖',asy
   const stored=await page.evaluate(()=>OTA.require('store').Store.getViews());
   expect(stored.filter(v=>!v.joinStep).map(v=>v.left)).toEqual(stored.filter(v=>v.joinStep).map(v=>v.view));
 });
+
+test('同一标签页刷新恢复多表草稿，完成后不重复恢复',async({page})=>{
+  await setup(page);
+  await link(page,'Customers','name','cid');
+  await link(page,'Regions','city','rid');
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+  await page.reload();
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+  await expect(page.locator('#draftUndo')).toBeDisabled();
+  await page.locator('#draftRelations').press('Enter');
+  const steps=page.locator('#draftSteps li');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toContainText('Orders.cid = Customers.cid');
+  await expect(steps.last()).toContainText('Customers.rid = Regions.rid');
+  await expect(steps.last()).toContainText('LEFT');
+  await page.locator('#draftRelations').press('Enter');
+  await expect(steps.first()).toBeHidden();
+  await expect(page.locator('table[data-table-name^="JOIN:"]')).toHaveCount(0);
+  await head(page,'Orders','amount').click();
+  await page.locator('#draftDone').click();
+  await expect(page.locator('#joinDraft')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('table[data-table-name^="JOIN:"] tbody')).toContainText('杭州');
+  await expect(page.locator('#joinDraft')).toBeHidden();
+});
+
+test('在草稿直接查看未匹配记录并返回，保留撤销历史',async({page})=>{
+  await page.goto('/index.html');
+  await page.locator('#autoParseToggle').uncheck();
+  await page.locator('#rawInput').fill(JSON.stringify({...data,Customers:data.Customers.slice(0,1)}));
+  await page.locator('#parseBtn').click();
+  await button(page,'新建关联').click();
+  await head(page,'Orders','order').click();
+  await link(page,'Customers','name','cid');
+  const detail = page.locator('#joinDraft').getByRole('button',{name:/左表未匹配 1/});
+  await detail.click({timeout:3000});
+  await expect(page.locator('#jeDiagnosticKind')).toBeFocused();
+  await expect(page.locator('#jeDiagnosticSample')).toContainText('C2');
+  await page.locator('#jeAccept').click();
+  await expect(detail).toBeFocused();
+  await page.locator('#draftUndo').click();
+  await expect(page.locator('#draftDone')).toBeHidden();
+});
+
+test('刷新只恢复已确认的表头，取消后刷新不再恢复',async({page})=>{
+  await setup(page);
+  await head(page,'Customers','name').click();
+  await page.locator('#jeName').fill('尚未确认的名称');
+  await page.reload();
+  const draft=page.locator('#joinDraft');
+  await expect(draft.locator('tbody')).toContainText('A1');
+  await expect(draft.locator('th[data-index]')).toHaveCount(1);
+  await expect(page.locator('#joinModal')).toBeHidden();
+  await expect(draft.locator('#draftDone')).toBeHidden();
+  await page.locator('#cancelJoinDraft').click();
+  await page.reload();
+  await expect(head(page,'Orders','order')).toBeVisible();
+  await expect(draft).toBeHidden();
+});

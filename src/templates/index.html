@@ -343,7 +343,11 @@
                 <button type="button" class="primary sm" id="draftDone" hidden>完成</button>
                 <button class="sm text-button" id="cancelJoinDraft" type="button">取消新建</button>
             </div>
-            <div id="draftRelations" hidden></div>
+            <details id="draftPath" hidden>
+                <summary id="draftRelations" title="展开核对各步匹配条件"></summary>
+                <ol id="draftSteps"></ol>
+            </details>
+            <div id="draftChecks" class="join-checks" role="group" aria-label="本次关联的异常样例" hidden></div>
             <div class="draft-columns" title="双击列名修改别名，拖动列头或用 Alt + 左右键调整顺序">
                 <table aria-label="已选输出字段"><thead><tr id="draftHeaders">
                     <th scope="col"><button id="draftAdd" class="sm tonal" type="button" aria-expanded="false" aria-controls="draftPicker" aria-label="选择字段">＋ 选择字段</button></th>

@@ -15,6 +15,7 @@ function remapViewCards(views, ids) {
     });
 }
 const STORE_KEY = 'ota_v21_workspace';
+const JOIN_SESSION_KEY = STORE_KEY + ':join-session:1';
 const LEGACY_STORE_KEYS = ['ota_v20_workspace','v16_4_store'];
 const MAX_IMPORT_BYTES = 128 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 256 * 1024 * 1024;
@@ -1688,6 +1689,27 @@ const Store = {
                     this._notify('workspace:saveFailed', { error: this.lastSaveError });
                 }
                 return ok;
+            }
+            case 'join:leavePage': {
+                try {
+                    sessionStorage.removeItem(JOIN_SESSION_KEY);
+                    if(!this._settingsJSON || !this.state.persistRaw || !payload.length) return false;
+                    // Leave a small failure marker if the definition exceeds the remaining quota.
+                    sessionStorage.setItem(JOIN_SESSION_KEY,'null');
+                    sessionStorage.setItem(JOIN_SESSION_KEY,JSON.stringify(payload));
+                    return true;
+                } catch { return false; }
+            }
+            case 'join:takeSession': {
+                try {
+                    const json = sessionStorage.getItem(JOIN_SESSION_KEY);
+                    if(!json) return [];
+                    sessionStorage.removeItem(JOIN_SESSION_KEY);
+                    if(!this.state.persistRaw || !this._settingsJSON || !payload.reload) return [];
+                    const entries = JSON.parse(json);
+                    if(!Array.isArray(entries) || !this.isSafePayload(entries)) return null;
+                    return entries;
+                } catch { return null; }
             }
             case 'workspace:clearLocal': return this.clearLocalData();
             case 'workspace:import': {
