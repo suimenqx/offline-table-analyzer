@@ -750,3 +750,85 @@ test('展示区从表头逐列选取，跨表才询问关联，保存后只输�
   await expect(start).toBeFocused();
   await expect(result).toBeVisible();
 });
+
+test('直接点来源表头、确认后继续加列，拖动改名并从保存的结果补列',async ({page})=>{
+  await page.goto('/index.html');
+  await page.locator('#autoParseToggle').uncheck();
+  await page.locator('#rawInput').fill(JSON.stringify({
+    Orders:[{order:'A1',cust:'C1',amount:120},{order:'A2',cust:'C1',amount:90},{order:'A3',cust:'C3',amount:36}],
+    Customers:[{id:'C1',name:'Alice',city:'杭州'},{id:'C2',name:'Bob',city:'南京'}]
+  }));
+  await page.locator('#parseBtn').click();
+  const draft=page.locator('#joinDraft');
+  const header=(table,col)=>page.locator('table[data-table-name="'+table+'"] [data-filter-column="'+col+'"]');
+  await page.locator('#startJoinDraft').click();
+  await header('Orders','order').click();
+  await expect(page.locator('#fpInput')).toBeHidden({timeout:1300});
+  await expect(draft.locator('tbody')).toContainText('A3');
+  await header('Customers','name').press('Enter');
+  await expect(page.locator('#jeTypeHint')).toContainText('Orders');
+  await page.locator('#jeType').selectOption('right');
+  await expect(page.locator('#jeTypeHint')).toContainText('Customers');
+  await page.locator('#jeType').selectOption('left');
+  await page.locator('.je-rel-l').selectOption('cust');
+  await page.locator('.je-rel-r').selectOption('id');
+  await page.getByRole('button',{name:'确认关联'}).click();
+  await expect(page.locator('#joinModal')).toBeHidden();
+  await header('Orders','amount').click();
+  await expect(draft.locator('tbody tr').first()).toContainText('120');
+  const heads=draft.locator('th[data-index]');
+  await heads.nth(2).dragTo(heads.first());
+  await expect(heads.first()).toContainText('amount');
+  await heads.first().dblclick();
+  await draft.getByRole('textbox',{name:'修改列名'}).fill('金额');
+  await page.keyboard.press('Enter');
+  await expect(heads.first()).toContainText('金额');
+  await draft.getByRole('button',{name:'完成'}).click();
+  const result=page.locator('.table-meta').filter({hasText:'JOIN:Orders · Customers'});
+  await result.getByRole('button',{name:'添加字段'}).click();
+  await draft.getByLabel('字段来源表').selectOption('Customers');
+  await draft.getByRole('button',{name:'city',exact:true}).click();
+  await expect(draft.locator('tbody')).toContainText('杭州');
+  await draft.getByRole('button',{name:'完成'}).click();
+  await expect(draft).toBeHidden();
+  await page.reload();
+  const saved=page.getByRole('table',{name:'JOIN:Orders · Customers 列表头预览'});
+  await expect(saved.locator('tbody tr').first().locator('td')).toHaveText(['120','A1','Alice','杭州']);
+  await expect(saved.locator('thead th').first()).toContainText('金额');
+  await header('Orders','order').click();
+  await expect(page.locator('#fpInput')).toBeVisible();
+});
+
+test('行表头也能选列，反向选择明确保留表，取消后不留下视图', async ({page})=>{
+  await page.goto('/index.html');
+  await page.locator('#autoParseToggle').uncheck();
+  await page.locator('#rawInput').fill(source);
+  await page.locator('#parseBtn').click();
+  const orders = page.locator('.table-container').filter({hasText:'Orders'});
+  await orders.getByRole('button',{name:/行表头/}).click();
+  await page.locator('#startJoinDraft').click();
+  await orders.locator('td[data-filter-column="Amount"]').press('Enter');
+  const draft = page.locator('#joinDraft');
+  const head = draft.locator('th[data-index]').first();
+  await head.press('F2');
+  await draft.getByLabel('修改列名').fill('实付');
+  await page.keyboard.press('Enter');
+  await page.locator('th[data-filter-column="Name"]').click();
+  await expect(page.locator('#jeTypeHint')).toContainText('Orders');
+  await page.locator('.je-rel-l').selectOption('ID');
+  await page.locator('.je-rel-r').selectOption('ID');
+  await page.locator('#jeAccept').click();
+  await page.setViewportSize({width:390,height:750});
+  await expect(page.locator('#sidebar')).toBeHidden({timeout:1500});
+  expect(await draft.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await expect(head).toContainText('实付');
+  await head.press('Alt+ArrowRight');
+  await expect(head).toContainText('Name');
+  await expect(draft.locator('tbody')).toContainText('40');
+  await expect(draft.locator('tbody')).not.toContainText('Sam');
+  page.once('dialog',dialog=>dialog.accept());
+  await draft.getByRole('button',{name:'取消编辑'}).click();
+  await expect(draft).toBeHidden();
+  await expect(page.locator('.table-view-badge')).toHaveCount(0);
+  await expect(page.locator('[data-pick]')).toHaveCount(0);
+});

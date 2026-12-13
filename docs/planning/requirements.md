@@ -66,6 +66,7 @@ The defining constraints are:
 
 - Raw table or existing view as either source.
 - Start a JOIN from the preview header by picking output fields. Keep the first source on the left and request matching keys only after a field from a second source is chosen. Default to LEFT, preserve the selected output order, and allow switching to the full editor. Cancelling the match step returns to the first source's draft. Only saved views persist.
+- While editing a JOIN in the preview, activate column or row headers to toggle fields instead of filtering. Show the retained source by name. Confirming keys returns to an editable sample, where users can add and remove fields, double-click or press F2 to rename, and drag or press Alt+Left/Right to reorder. Save through the existing checks. A saved result can reopen the same draft to add fields from its two sources. Use Continue JOIN for a third source.
 - Inner and Left equality joins with multiple conditions.
 - Column search and selection, aliases, and output ordering.
 - Automatic same-name relation matching.

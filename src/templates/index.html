@@ -327,15 +327,18 @@
         <div class="join-warning" id="joinWarning" role="status" hidden></div>
         <section id="joinDraft" aria-label="关联草稿" hidden>
             <div class="draft-title">
-                <strong>新建 JOIN 视图</strong>
+                <strong id="draftTitle">新建 JOIN 视图</strong>
                 <span id="draftHint" role="status"></span>
+                <button type="button" class="sm" id="draftSettings" hidden>关联设置</button>
+                <button type="button" class="primary sm" id="draftDone" hidden>完成</button>
                 <button class="sm text-button" id="cancelJoinDraft" type="button">取消新建</button>
             </div>
-            <div class="draft-columns">
+            <div class="draft-columns" title="双击列名修改别名，拖动列头或用 Alt + 左右键调整顺序">
                 <table aria-label="已选输出字段"><thead><tr id="draftHeaders">
                     <th scope="col"><button id="draftAdd" class="sm tonal" type="button" aria-expanded="false" aria-controls="draftPicker" aria-label="选择字段">＋ 选择字段</button></th>
-                </tr></thead></table>
+                </tr></thead><tbody id="draftRows"></tbody></table>
             </div>
+            <div id="draftHelp" hidden>点下方表头选列或移除 · 双击列名改名 · 拖动列头调整顺序</div>
             <div id="draftPicker" hidden>
                 <div class="draft-filters">
                     <select id="draftSource" aria-label="字段来源表"></select>
@@ -581,6 +584,7 @@
             <div class="join-save-actions">
                 <label class="join-toggle"><input type="checkbox" id="jeEnabled">在当前工程启用</label>
                 <button id="jeCancel">取消</button>
+                <button class="primary" id="jeAccept" type="button" hidden>确认关联</button>
                 <button class="primary" id="jeSave" title="保存视图（Ctrl / ⌘ + Enter）">保存视图</button>
             </div>
         </footer>

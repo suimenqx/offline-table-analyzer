@@ -3,23 +3,88 @@ OTA.define('table-builder', ["runtime","filter-engine","table-utils"], ({$, crea
    preview tables. Extracted from app.js to keep the App orchestrator lean. */
 
 const TableBuilder = {
-    renderJoinHeaders(row, source, fields, remove) {
+    renderJoinHeaders(row, fields, {remove,rename,move}) {
         const add = row.lastElementChild;
-        for(const header of row.querySelectorAll('th:not(:last-child)')) header.remove();
-        for(const field of fields) {
+        let drag = -1;
+        row.replaceChildren(add);
+        fields.forEach(({source,col,alias},index) => {
             const th = createEl('th');
             th.scope = 'col';
+            th.dataset.index = index;
+            th.tabIndex = 0;
+            th.draggable = true;
+            th.title = source+'.'+col+' · 双击或 F2 改名，拖动或 Alt+左右键调整顺序';
             const name = createEl('small');
             name.textContent = source;
+            const label = createEl('span');
+            label.textContent = alias || col;
             const button = createEl('button','sm icon-btn');
             button.type = 'button';
             button.textContent = '×';
-            button.setAttribute('aria-label',`移除 ${source}.${field}`);
-            button.onclick = () => remove(field);
-            th.append(name,field,button);
+            button.setAttribute('aria-label',`移除 ${source}.${col}`);
+            button.onclick = () => remove(index);
+            const edit = () => {
+                if(!label.isConnected) return;
+                const input = createEl('input');
+                input.type = 'text';
+                input.setAttribute('aria-label','修改列名');
+                input.value = alias || col;
+                th.draggable = false;
+                label.replaceWith(input);
+                const finish = cancel => {
+                    input.onblur = null;
+                    input.replaceWith(label);
+                    th.draggable = true;
+                    const value = input.value.trim();
+                    if(!cancel && value !== label.textContent) rename(index,value === col ? '' : value);
+                };
+                input.onblur = () => finish(false);
+                input.onkeydown = e => {
+                    e.stopPropagation();
+                    if(!e.isComposing && ['Enter','Escape'].includes(e.key)) {
+                        e.preventDefault();
+                        finish(e.key === 'Escape');
+                        row.children[index]?.focus();
+                    }
+                };
+                input.focus();
+                input.select();
+            };
+            th.ondblclick = edit;
+            th.onkeydown = e => {
+                if(e.target !== th) return;
+                if(e.key === 'F2' || e.key === 'Enter') { e.preventDefault(); edit(); }
+                if(e.altKey && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+                    e.preventDefault();
+                    move(index,index+(e.key === 'ArrowLeft' ? -1 : 1));
+                }
+            };
+            th.ondragstart = e => {
+                drag = index;
+                e.dataTransfer.setData('text/plain',label.textContent);
+                e.dataTransfer.effectAllowed = 'move';
+            };
+            th.ondragover = e => { if(drag >= 0) { e.preventDefault(); th.classList.add('drop-target'); } };
+            th.ondragleave = () => th.classList.remove('drop-target');
+            th.ondragend = () => { drag = -1; };
+            th.ondrop = e => {
+                e.preventDefault();
+                th.classList.remove('drop-target');
+                if(drag >= 0) move(drag,index);
+                drag = -1;
+            };
+            th.append(name,label,button);
             row.insertBefore(th,add);
+        });
+    },
+
+    renderJoinRows(body, rows) {
+        body.replaceChildren();
+        for(const cells of rows) {
+            const row = body.insertRow();
+            for(const value of cells) row.insertCell().textContent = value ?? '';
+            row.insertCell();
         }
-        add.scrollIntoView({block:'nearest',inline:'nearest'});
     },
 
     buildSortControls(table, sort, onSortChange) {

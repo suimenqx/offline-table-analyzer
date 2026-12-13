@@ -42,10 +42,25 @@ const JoinEditor = {
     escapeHtml,
     formatBytes,
 
-    init() {
+    init(previewByName) {
+        this.previewByName = previewByName;
+        $('jeAccept').onclick = () => this.showDraft();
+        $('draftSettings').onclick = () => this.showSettings();
+        $('draftDone').onclick = async () => {
+            if(!this.draft?.linked || this._saveRequest || this._committing) return;
+            const draft = this.draft;
+            $('joinDraft').inert = true;
+            try {
+                await this.save();
+                if(this.draft === draft && draft.inline) this.showSettings();
+            } finally { $('joinDraft').inert = false; }
+        };
         $('jeExpandDraft').onclick = () => this.expandDraft('jeFields');
         $('startJoinDraft').onclick = () => this.startDraft();
-        $('cancelJoinDraft').onclick = () => this.endDraft();
+        $('cancelJoinDraft').onclick = () => {
+            if(this.draft.linked) this.close();
+            else this.endDraft();
+        };
         $('draftAdd').onclick = () => this.togglePicker($('draftPicker').hidden);
         $('draftSource').onchange = () => {
             $('draftSearch').value = '';
@@ -1017,6 +1032,11 @@ const JoinEditor = {
         warn.title = [...errors, ...warnings].join('\n');
         warn.className = ok ? (issue || this._saveError || warnings.length ? 'warning' : 'ok') : '';
         $('jeSave').disabled = !ok || blocked || !!this._saveRequest || (activeImpact && !$('jeConfirmImpact').checked);
+        $('jeAccept').disabled = !ok || blocked || !!this._saveRequest;
+        if(this.draft?.inline) {
+            $('draftDone').disabled = $('jeSave').disabled;
+            this.renderDraftRows();
+        }
         $('jeSave').textContent = (this.state.contextual || this.state.editingResult) && enabled ? '保存并查看' : '保存视图';
         this.scheduleBudgetCheck(context,active,rows);
     },
@@ -1071,7 +1091,7 @@ const JoinEditor = {
         return check.promise;
     },
     scheduleBudgetCheck(context,active,rows) {
-        if($('joinModal').classList.contains('hidden')) return;
+        if($('joinModal').classList.contains('hidden') && !this.draft?.inline) return;
         const previous = this.budgetCheck;
         const check = this.prepareBudgetCheck(context,active,rows);
         if(check && check !== previous) check.timer = setTimeout(() => this.runBudgetCheck(check),180);
@@ -1114,10 +1134,14 @@ const JoinEditor = {
         $('jeQuickHint').textContent = this.state.autoPreset === 'quick'
             ? '自动选列随匹配字段和连接方式调整。' : '当前使用已选字段，可恢复快捷选列。';
         $('jeJoinShape').dataset.mode = $('jeType').value;
+        const type = $('jeType').value;
+        const left = $('jeLeftTable').value, right = $('jeRightTable').value;
+        const l = left ? '“'+left+'”' : '左表', r = right ? '“'+right+'”' : '右表';
         $('jeTypeHint').textContent = {
-            inner:'仅输出两侧匹配的行', left:'保留左表全部行', right:'保留右表全部行',
-            full:'保留两侧全部行', semi:'每条匹配的左表行只输出一次，已选右表字段取第一条命中', anti:'仅输出未匹配的左表行'
-        }[$('jeType').value] || '';
+            inner:'只保留两表匹配的记录', left:'保留'+l+'全部记录', right:'保留'+r+'全部记录',
+            full:'保留'+l+'和'+r+'全部记录', semi:l+'的匹配记录只保留一次，'+r+'取第一条命中',
+            anti:'只保留'+l+'中未匹配的记录'
+        }[type] || '';
     },
     renderSample(request, select) {
         if(!request.sample) return;
@@ -1133,6 +1157,7 @@ const JoinEditor = {
             return;
         }
         const projected = Joiner.projectSample(request.sample, select);
+        request.projected = projected;
         $('jeSampleCount').textContent = projected.headers.length ? `${projected.rows.length} 行` : '';
         if(!projected.headers.length) box.textContent = '勾选输出字段或套用选列组合即可查看样例。';
         else if(!projected.rows.length) box.textContent = '当前关联条件和连接方式没有输出行。';
@@ -1452,8 +1477,10 @@ const JoinEditor = {
         const start = $('startJoinDraft');
         if(!start) return;
         const available = !!Store.getDocument() && TableRegistry.getAvailableTables().length > 1;
-        if(this.draft && (!available || this.draft.project !== Store.getActiveProject()?.id ||
+        if(this._committing) return;
+        if(this.draft && (!available || this.draft.viewRevision !== Store.viewRevision || this.draft.project !== Store.getActiveProject()?.id ||
             this.draft.schema !== this.draftSchema(TableRegistry.getJoinSources()))) {
+            if(this.draft.linked || (this.state.fromHeaders && !$('joinModal').classList.contains('hidden'))) this.close(true);
             this.endDraft(false);
             Toast.show('可用来源已变化，请重新选择关联字段');
         }
@@ -1462,19 +1489,23 @@ const JoinEditor = {
     draftSchema(sources) {
         return JSON.stringify(sources.map(({value,ref,headers,error}) => [value,ref,headers,error]));
     },
-    startDraft() {
-        const sources = TableRegistry.getJoinSources();
+    startDraft(sources = TableRegistry.getJoinSources()) {
         const available = sources.filter(item => !item.error && item.headers.length);
         if(available.length < 2) return Toast.show('需要两张可用的表或视图，请先检查来源。',true);
         this.draft = {
-            project:Store.getActiveProject().id, schema:this.draftSchema(sources), fields:[],
-            sources:new Map(available.map(({value,name,headers}) => [value,{name,headers}]))
+            project:Store.getActiveProject().id, viewRevision:Store.viewRevision, schema:this.draftSchema(sources), fields:[],
+            sources:new Map()
         };
+        $('draftTitle').textContent = '新建 JOIN 视图';
+        $('cancelJoinDraft').textContent = '取消新建';
+        $('draftDone').hidden = $('draftSettings').hidden = true;
         const select = $('draftSource');
         select.replaceChildren();
         for(const item of available) {
             const label = item.ref.kind === 'view' ? '视图 · '+item.name : item.name;
             select.add(new Option(label,item.value));
+            const view = item.ref.kind === 'view';
+            this.draft.sources.set(item.value,{view,name:item.name,headers:item.headers,tableName:view ? 'JOIN:'+item.name : item.name});
         }
         $('draftSearch').value = '';
         $('startJoinDraft').hidden = true;
@@ -1484,10 +1515,12 @@ const JoinEditor = {
     },
     endDraft(restore=true) {
         this.draft = null;
+        this.syncHeaders();
         $('joinDraft').hidden = true;
         $('draftSearch').value = '';
         $('draftHeaders').replaceChildren($('draftAdd').parentElement);
         $('draftFields').replaceChildren();
+        $('draftRows').replaceChildren();
         $('draftSource').replaceChildren();
         $('startJoinDraft').hidden = false;
         if(restore) $('startJoinDraft').focus();
@@ -1498,21 +1531,184 @@ const JoinEditor = {
         if(open) this.renderDraftFields();
         $(open ? 'draftSource' : 'draftAdd').focus();
     },
+    editColumns(name) {
+        if(this.draft) return Toast.show('请先完成或取消当前关联草稿。');
+        const index = Store.getViews().findIndex(view => view.view === name);
+        if(index < 0) return;
+        const sources = TableRegistry.getJoinSources();
+        this.startDraft(sources);
+        if(!this.draft) return;
+        this.open(index,'',false,sources,{inline:true,focusKeys:true});
+        this.showDraft(true);
+    },
+    showDraft(openPicker=false) {
+        const draft = this.draft;
+        draft.linked = draft.inline = true;
+        draft.left = $('jeLeftTable').value;
+        draft.right = $('jeRightTable').value;
+        $('joinModal').classList.add('hidden');
+        ModalController.deactivate($('joinModal'));
+        document.body.classList.remove('modal-open');
+        $('draftTitle').textContent = $('jeName').value;
+        $('jeAccept').textContent = '返回表格';
+        $('cancelJoinDraft').textContent = '取消编辑';
+        $('draftDone').hidden = $('draftSettings').hidden = false;
+        const select = $('draftSource');
+        for(const option of select.options) option.disabled = ![draft.left,draft.right].includes(option.value);
+        select.value = draft.right;
+        $('draftSearch').value = '';
+        this.togglePicker(openPicker);
+        this.renderDraftHeaders();
+        this.updateSaveState();
+    },
+    showSettings() {
+        this.draft.inline = false;
+        const modal = $('joinModal');
+        modal.classList.remove('hidden','from-headers');
+        document.body.classList.add('modal-open');
+        ModalController.activate(modal,$('jeRelContainer').querySelector('.je-rel-l'));
+        this.updateAll();
+    },
+    pickHeader(tableName,isView,col) {
+        if(!this.draft) return false;
+        const item = [...this.draft.sources].find(([,s]) => s.tableName === tableName && s.view === !!isView);
+        if(item) this.pickColumn(item[0],col);
+        else Toast.show('这个来源暂不可用，请重新选择。',true);
+        return true;
+    },
+    pickColumn(value,col) {
+        const draft = this.draft;
+        if(this._saveRequest || this._committing) return;
+        if(draft.linked) {
+            const side = value === draft.left ? 'l' : value === draft.right ? 'r' : '';
+            if(!side) return Toast.show('添加第三张表前，请先完成当前视图，再点击“继续关联”。');
+            const index = this.state.order.findIndex(field => field.side === side && field.col === col);
+            if(index >= 0) this.removeOrder(index);
+            else {
+                this.selectColumns(side,[col],true);
+                this.renderSide(side);
+            }
+        } else if(draft.fields.length && value !== draft.left) {
+            const sources = TableRegistry.getJoinSources();
+            if(draft.viewRevision !== Store.viewRevision || draft.project !== Store.getActiveProject()?.id || draft.schema !== this.draftSchema(sources)) return this.syncDraft();
+            this.open(-1,draft.left,false,sources,{picked:{right:value,col}});
+            return;
+        } else {
+            draft.left = value;
+            const index = draft.fields.findIndex(field => field.col === col);
+            if(index < 0) draft.fields.push({side:'l',col,alias:''});
+            else draft.fields.splice(index,1);
+        }
+        this.renderDraftHeaders();
+        $('draftAdd').scrollIntoView({block:'nearest',inline:'nearest'});
+    },
+    draftOrder() {
+        return this.draft.linked ? this.state.order : this.draft.fields;
+    },
     renderDraftHeaders() {
-        const {sources,left,fields} = this.draft;
-        const name = sources.get(left)?.name || '';
-        $('draftHint').textContent = fields.length
-            ? `已选 ${name} 的 ${fields.length} 列，选择另一张表的字段后设置匹配条件。`
-            : '点击表头选择第一张表的输出字段。';
-        TableBuilder.renderJoinHeaders($('draftHeaders'),name,fields,col => {
-            fields.splice(fields.indexOf(col),1);
-            this.renderDraftHeaders();
-            this.renderDraftFields();
-            $('draftAdd').focus();
+        const {sources,left,right,linked} = this.draft;
+        const fields = this.draftOrder();
+        const row = $('draftHeaders');
+        const focus = i => (row.querySelector('[data-index="'+i+'"]') || $('draftAdd')).focus();
+        const source = side => side === 'l' ? left : right;
+        TableBuilder.renderJoinHeaders(row,fields.map(field => ({
+            ...field,source:sources.get(source(field.side))?.name
+        })),{
+            remove:index => {
+                const field = fields[index];
+                this.pickColumn(source(field.side),field.col);
+                focus(index);
+            },
+            rename:(index,alias) => {
+                const field = fields[index];
+                if(aliasIssue(alias) || !canRepresentOutput({...field,alias})) {
+                    Toast.show(aliasIssue(alias) || '该列名无法保存，请更换名称。',true);
+                    return;
+                }
+                field.alias = alias;
+                if(linked) {
+                    this.renderSelectedOrder();
+                    this.markDirty();
+                    this.updateAll();
+                }
+                this.renderDraftHeaders();
+            },
+            move:(from,to) => {
+                if(to < 0 || to >= fields.length || from === to) return;
+                if(linked) this.moveOrderTo(from,to > from ? to+1 : to);
+                else fields.splice(to,0,fields.splice(from,1)[0]);
+                this.renderDraftHeaders();
+                focus(to);
+            }
         });
+        for(const button of $('draftFields').querySelectorAll('button')) {
+            button.setAttribute('aria-pressed',String(fields.some(f => source(f.side) === $('draftSource').value && f.col === button.textContent)));
+        }
+        this.highlightHeaders();
+        this.renderDraftRows();
+    },
+    syncHeaders() {
+        if(!this.draft) {
+            for(const header of $('previewArea').querySelectorAll('[data-pick]')) {
+                header.title = header.dataset.filterTitle;
+                header.setAttribute('aria-haspopup','dialog');
+                header.removeAttribute('aria-pressed');
+                delete header.dataset.filterTitle;
+                delete header.dataset.pick;
+            }
+            return;
+        }
+        this.highlightHeaders();
+        if(this.draft.inline && this._statsRequest?.revision !== Store.revision) this.updateAll();
+        else this.renderDraftRows();
+    },
+    highlightHeaders() {
+        const {sources,left,right,linked} = this.draft;
+        const selected = new Map();
+        for(const field of this.draftOrder()) {
+            const name = sources.get(field.side === 'l' ? left : right)?.tableName;
+            if(!selected.has(name)) selected.set(name,new Set());
+            selected.get(name).add(field.col);
+        }
+        const allowed = new Set([sources.get(left)?.tableName,sources.get(right)?.tableName]);
+        for(const table of $('previewArea').querySelectorAll('table[data-table-name]')) {
+            const name = table.dataset.tableName;
+            for(const header of table.querySelectorAll('[data-filter-column]')) {
+                header.dataset.filterTitle ??= header.title;
+                const active = selected.get(name)?.has(header.dataset.filterColumn);
+                const off = linked && !allowed.has(name);
+                header.dataset.pick = off ? 'off' : active ? 'selected' : 'add';
+                header.title = off ? '请先完成关联，再继续关联其他表' : active ? '从草稿移除字段' : '添加到关联草稿';
+                header.removeAttribute('aria-haspopup');
+                header.setAttribute('aria-pressed',String(!!active));
+            }
+        }
+    },
+    renderDraftRows() {
+        const {linked,left,sources} = this.draft;
+        const fields = this.draftOrder();
+        let rows = [], hint;
+        if(linked) {
+            const request = this._statsRequest;
+            if(request?.projected && !request.outputIssue && fields.length) {
+                rows = request.projected.rows.map(row => row.cells);
+            }
+            const problem = $('jeSave').disabled ? $('jeWarn').textContent : '';
+            hint = problem || $('jeTypeHint').textContent+' · '+this.buildOnString(this.state.rels)+' · 样例 '+rows.length+' 行 / 共 '+request?.outRows+' 行';
+        } else {
+            const table = fields.length && this.previewByName(sources.get(left).tableName);
+            if(table) {
+                const cols = fields.map(f => table.headers.indexOf(f.col));
+                if(!cols.includes(-1)) rows = table.rows.slice(0,5).map(row => cols.map(i=>row.d[i]));
+            }
+            hint = fields.length ? (rows.length ? '当前预览样例 · ' : '')+'点另一张表的表头设置关联。' : '直接点下方表头，或用「＋ 选择字段」添加列。';
+        }
+        $('draftHint').textContent = hint;
+        $('draftHelp').hidden = !fields.length;
+        TableBuilder.renderJoinRows($('draftRows'),rows);
     },
     renderDraftFields() {
-        const {sources,left,fields} = this.draft;
+        const {sources,left} = this.draft;
         const value = $('draftSource').value;
         const query = $('draftSearch').value.trim().toLowerCase();
         const box = $('draftFields');
@@ -1523,21 +1719,9 @@ const JoinEditor = {
             button.type = 'button';
             button.className = 'sm';
             button.textContent = col;
-            button.setAttribute('aria-pressed',String(value === left && fields.includes(col)));
-            button.onclick = () => {
-                if(fields.length && value !== this.draft.left) {
-                    const sources = TableRegistry.getJoinSources();
-                    if(this.draft.project !== Store.getActiveProject()?.id || this.draft.schema !== this.draftSchema(sources)) return this.syncDraft();
-                    this.open(-1,this.draft.left,false,sources,{picked:{right:value,col}});
-                    return;
-                }
-                this.draft.left = value;
-                const index = fields.indexOf(col);
-                if(index < 0) fields.push(col);
-                else fields.splice(index,1);
-                button.setAttribute('aria-pressed',String(index < 0));
-                this.renderDraftHeaders();
-            };
+            const selected = this.draftOrder().some(field => field.col === col && (field.side === 'l' ? left : this.draft.right) === value);
+            button.setAttribute('aria-pressed',String(selected));
+            button.onclick = () => this.pickColumn(value,col);
             box.append(button);
         }
         if(!box.children.length) box.textContent = '没有匹配的字段';
@@ -1554,12 +1738,15 @@ const JoinEditor = {
         if(index >= 0) this.open(index, '', false, TableRegistry.getJoinSources(), {focusKeys:true});
     },
     open(editIdx = -1, source = '', fromView = false, sources = TableRegistry.getJoinSources(), options = {}) {
+        if(this.draft?.inline && !options.inline) return Toast.show('请先完成或取消当前关联草稿。');
         const {picked} = options;
+        $('jeAccept').textContent = '确认关联';
+        $('jeAccept').hidden = !picked && !options.inline;
         const focusKeys = !!picked || options.focusKeys;
         $('joinModal').classList.toggle('from-headers',!!picked);
         $('jeQuestion').textContent = '';
         $('jePicked').replaceChildren();
-        this.state.fromHeaders = !!picked;
+        this.state.fromHeaders = !!picked || !!options.inline;
         this.state.editingResult = !!options.focusKeys;
         const p = $('joinModal'); p.classList.remove('hidden');
         this.state.contextual = !!source;
@@ -1608,7 +1795,8 @@ const JoinEditor = {
 
         this.state.lSel = []; this.state.rSel = []; this.state.order = [];
         if(picked) {
-            this.state.lSel = this.draft.fields.slice();
+            this.state.order = this.draft.fields.map(field=>({...field}));
+            this.state.lSel = this.state.order.map(field=>field.col);
             this.state.rSel = [picked.col];
             this.syncOrderFromSelections();
             const {left,right} = this.getCurrentConfig();
@@ -1645,7 +1833,7 @@ const JoinEditor = {
 
         this.setDirty(false);
         this.refreshColumns();
-        ModalController.activate(p, focusKeys ? $('jeRelContainer').querySelector('.je-rel-l') : $(source ? 'jeRightTable' : 'jeName'));
+        if(!options.inline) ModalController.activate(p, focusKeys ? $('jeRelContainer').querySelector('.je-rel-l') : $(source ? 'jeRightTable' : 'jeName'));
     },
 
     close(force=false) {
@@ -1653,6 +1841,7 @@ const JoinEditor = {
         if(!force && this.state.dirty) {
             if(!confirm('有未保存修改，确定关闭？')) return;
         }
+        const discardDraft = !force && this.draft?.linked;
         this.resetInspection();
         this.cancelBudgetCheck();
         this._saveRequest = null;
@@ -1667,6 +1856,7 @@ const JoinEditor = {
         }
         ModalController.deactivate($('joinModal'));
         document.body.classList.remove('modal-open');
+        if(discardDraft) this.endDraft();
     },
 
     async save() {
@@ -1739,7 +1929,7 @@ const JoinEditor = {
         const editing = this.state.editIdx > -1;
         this.setDirty(false);
         this.close(true);
-        if(this.state.fromHeaders) this.endDraft(!focusView);
+        if(this.state.fromHeaders && this.draft) this.endDraft(!focusView);
         document.dispatchEvent(new CustomEvent('ota:joinChanged',{detail:{focusView}}));
         if(saved) Toast.show(editing ? '视图已更新' : '视图已创建');
         else Toast.show(`视图已保留在当前页面，本地保存失败：${Store.lastSaveError || '请备份工作区'}`, true);

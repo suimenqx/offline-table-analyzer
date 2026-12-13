@@ -276,9 +276,11 @@ const App = {
 
         this.bindSidebar(); this.bindAccordions();
         this.bind(); this.renderTabs(); this.loadDoc();
-        if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches) {
-            this.setSidebarExpanded(false);
-        }
+        const narrow = window.matchMedia?.('(max-width: 760px)');
+        if(narrow?.matches) this.setSidebarExpanded(false);
+        narrow?.addEventListener?.('change', event => {
+            if(event.matches && !$('joinDraft').hidden) this.setSidebarExpanded(false);
+        });
 
         // Picker Logic
         $('previewArea').addEventListener('click', e => {
@@ -987,7 +989,7 @@ validflag Time      Level   Message                 Code
         // Export/copy/workspace/config handled by ExportController.init()
 
         
-        JoinEditor.init();
+        JoinEditor.init(name => this.rendered.find(table => table.name === name));
 
         // Keyboard shortcuts — delegated to KeyboardController
         KeyboardController.init(this);
@@ -1287,16 +1289,20 @@ validflag Time      Level   Message                 Code
 
     clearAllTabDragMarkers() { TabController._clearAllMarkers(); },
 
+    activateHeader(table, field, anchor) {
+        if(!JoinEditor.pickHeader(table.name,table.isView,field)) FilterController.show(table.name,field,anchor);
+    },
+
     buildColumnHeaderTable(t, res, tIdx, colFilters={}) {
         return TableBuilder.buildColumnHeaderTable(t, res, tIdx, colFilters,
-            (tableName, colName, anchorEl) => FilterController.show(tableName, colName, anchorEl),
+            (tableName, colName, anchorEl) => this.activateHeader(t, colName, anchorEl),
             (tableName, colName) => FilterController.clearColumn(tableName, colName)
         );
     },
 
     buildRowHeaderTable(t, res, tIdx, colFilters={}) {
         return TableBuilder.buildRowHeaderTable(t, res, tIdx, colFilters,
-            (tableName, colName, anchorEl) => FilterController.show(tableName, colName, anchorEl)
+            (tableName, colName, anchorEl) => this.activateHeader(t, colName, anchorEl)
         );
     },
 
@@ -1578,6 +1584,7 @@ validflag Time      Level   Message                 Code
             }
             if(t.isView) {
                 const actions = [
+                    ['＋ 添加字段',()=>JoinEditor.editColumns(joinSource)],
                     ['编辑条件',()=>JoinEditor.editResult(joinSource)],
                     [isolated ? '返回全部表' : '只看此结果',()=>this.showOnlyJoin(isolated ? '' : t.name)],
                     ['导出此结果',()=>ExportController.exportExcel('preview',{table:t.name})]
@@ -1586,6 +1593,7 @@ validflag Time      Level   Message                 Code
                     const button = createEl('button','sm ghost');
                     button.type = 'button';
                     button.textContent = label;
+                    if(label === '＋ 添加字段') button.setAttribute('aria-label','添加字段');
                     if(label === '导出此结果') button.title = '仅导出此视图的全部筛选行与显示列';
                     button.onclick = event => {event.stopPropagation();perform();};
                     commands.appendChild(button);
@@ -1655,6 +1663,7 @@ validflag Time      Level   Message                 Code
             }
             div.appendChild(card);
         });
+        JoinEditor.syncHeaders();
         if(joinHeader && !ModalController.activeContainer) {
             joinHeader.focus({preventScroll:true});
             if(joinHeader.dataset.joinFocus === pendingJoin?.name) {
