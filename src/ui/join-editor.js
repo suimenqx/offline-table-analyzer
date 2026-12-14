@@ -206,6 +206,7 @@ const JoinEditor = {
                 group.label = {table:'原始表',view:'已保存视图',missing:'待修复'}[kind];
                 for(const item of this.sources.values()) {
                     if((item.missing ? 'missing' : item.ref.kind) !== kind) continue;
+                    if(item.value!==active && item.source===Store.getViews()[this.state.editIdx]) continue;
                     if(Store.isManagedStep(item.source) && item.value !== active) continue;
                     let label = item.error ? `${item.name} · ${item.error}` : item.rows == null
                         ? item.name : `${item.name} · ${item.rows.toLocaleString('zh-CN')} 行`;
@@ -1108,7 +1109,10 @@ const JoinEditor = {
         warn.className = ok ? (issue || this._saveError || warnings.length ? 'warning' : 'ok') : '';
         $('jeSave').disabled = !ok || blocked || !!this._saveRequest || (activeImpact && !$('jeConfirmImpact').checked);
         $('jeAccept').disabled = !ok || blocked || !!this._saveRequest;
+        $('jeSave').title=$('jeSave').disabled ? activeImpact && !$('jeConfirmImpact').checked ? '请确认受影响的视图' : warn.textContent : '';
+        $('jeAccept').title=$('jeAccept').disabled ? warn.textContent : '';
         if(this.draft?.inline) {
+            $('draftDone').title=$('jeSave').title;
             $('draftDone').disabled = $('jeSave').disabled;
             this.renderDraftRows();
         }
@@ -1246,6 +1250,14 @@ const JoinEditor = {
         if(!request.inspection) return;
         if(request.type !== type) {
             const stats = Joiner.summarizeInspection(request.inspection,type);
+            const scope=(id,total)=>{
+                const item=this.getSource($(id).value);
+                const name=Store.isManagedStep(item?.source) ? '已关联结果' : item?.name;
+                const preview=this.previewByName?.(item?.ref.kind==='view'?'JOIN:'+name:name);
+                const visible=preview?.totalRows ?? preview?.rows?.length;
+                return name+' '+(visible!=null ? visible+'/' : '')+total+' 行';
+            };
+            $('jeScopeCounts').textContent='按全部来源行关联（预览 / 全量） · '+scope('jeLeftTable',stats.leftRows)+' · '+scope('jeRightTable',stats.rightRows);
             const n = value => value.toLocaleString('zh-CN');
             const pairs = `${n(stats.matched)} 对匹配`;
             const left = `${n(stats.leftOnly)} 行左表未匹配`;
@@ -1357,6 +1369,7 @@ const JoinEditor = {
         }
     },
     resetInspection() {
+        $('jeScopeCounts').textContent='';
         this._statsRequest?.controller?.abort();
         this._statsRequest = null;
         $('jeRetry').hidden = true;
@@ -1511,6 +1524,8 @@ const JoinEditor = {
     /* ── Dirty tracking ── */
     setDirty(flag) {
         this.state.dirty = flag;
+        const badge=$('joinDraft')?.querySelector?.('.draft-badge');
+        if(badge) badge.hidden=!!this.draft?.original && !flag;
         $('jeDirty').hidden = !flag;
     },
     markDirty() {
@@ -1593,7 +1608,7 @@ const JoinEditor = {
         }
     },
     hasDraft() {
-        return !!(this.parked?.size || this.draft?.linked || this.draft?.fields.length);
+        return !!(this.parked?.size || this.draft?.linked && (!this.draft.original || this.state.dirty) || this.draft?.fields.length);
     },
     confirmExport() {
         return !this.hasDraft() || confirm('导出只使用已保存的关联视图，不包含未完成的关联草稿。确定继续导出？取消后可先点击“完成”。');
@@ -1617,6 +1632,7 @@ const JoinEditor = {
         if(source.length) {
             (forward ? d.undo : d.redo).push(this.draftSnapshot());
             this.restoreDraft(source.pop());
+            Toast.show(forward?'已重做关联草稿修改':'已撤销关联草稿修改');
         }
         return true;
     },
@@ -1680,6 +1696,7 @@ const JoinEditor = {
         return JSON.stringify(sources.map(({value,ref,headers,error}) => [value,ref,headers,error]));
     },
     startDraft(sources = TableRegistry.getJoinSources()) {
+        $('joinDraft').querySelector('.draft-badge').hidden=false;
         const available = sources.filter(item => !item.error && item.headers.length && !Store.isManagedStep(item.source));
         if(available.length < 2) return Toast.show('需要两张可用的表或视图，请先检查来源。',true);
         this.draft = {
@@ -1739,6 +1756,12 @@ const JoinEditor = {
     showDraft(openPicker=false) {
         const draft = this.draft;
         draft.linked = draft.inline = true;
+        if(draft.original) {
+            for(const [key,item] of draft.sources) if(item.view && item.name===draft.original.name) {
+                draft.sources.delete(key);
+                [...$('draftSource').options].find(o=>o.value===key)?.remove();
+            }
+        }
         draft.left = $('jeLeftTable').value;
         draft.right = $('jeRightTable').value;
         this.bindDraftFields();
@@ -1832,8 +1855,187 @@ const JoinEditor = {
         };
         return {origins,path};
     },
+    stepControls(item,step,parents,index) {
+        const box=document.createElement('div'), body=document.createElement('div');
+        box.className='step-actions';
+        const action=(text,run,container=box)=>{
+            const button=document.createElement('button');
+            button.type='button';
+            button.className='sm ghost';
+            button.textContent=text;
+            button.onclick=run;
+            container.append(button);
+            return button;
+        };
+        const terminal=!Store.isManagedStep(step);
+        const label='第 '+(index+1)+' 步';
+        const open=()=>{
+            this.stepRequest?.abort();
+            body.replaceChildren();
+            body.hidden=false;
+        };
+        action('编辑'+label,()=>{
+            if(terminal) return $('draftSettings').click();
+            open();
+            const type=$('jeType').cloneNode(true);
+            type.removeAttribute('id');
+            type.removeAttribute('aria-describedby');
+            type.setAttribute('aria-label','步骤关联类型');
+            type.value=step.type;
+            // Intermediate steps carry both sides for later matching.
+            for(const option of type.options) if(['anti','semi'].includes(option.value)) {
+                option.disabled=true;
+                option.textContent+='（后续步骤需要右表字段）';
+            }
+            const pairs=document.createElement('div');
+            body.append(type,pairs);
+            const append=(l='',r='')=>{
+                const row=document.createElement('div');
+                row.className='step-actions';
+                parents.forEach((map,i)=>{
+                    const select=document.createElement('select');
+                    select.setAttribute('aria-label',i?'右侧匹配字段':'左侧匹配字段');
+                    select.add(new Option('选择字段',''));
+                    for(const [col,origin] of map) select.add(new Option(this.getSource(origin.value).name+'.'+origin.field,col));
+                    select.value=i?r:l;
+                    row.append(select);
+                });
+                action('移除',()=>row.remove(),row);
+                pairs.append(row);
+            };
+            for(const pair of step.on.split(',')) append(...pair.split('=').map(s=>s.trim()));
+            action('＋ 组合条件',()=>append(),body);
+            action('应用到草稿',()=>{
+                const keys=[...pairs.children].map(row=>[...row.querySelectorAll('select')].map(el=>el.value));
+                if(!keys.length || keys.flat().some(v=>!v)) return Toast.show('请补全左右匹配字段。',true);
+                const on=keys.map(key=>key.join('=')).join(',');
+                this.changeStep(index,{...step,on,type:type.value});
+            },body);
+            action('取消',()=>body.replaceChildren(),body);
+            type.focus();
+        });
+        action('检查匹配',async()=>{
+            open();
+            body.textContent='正在核对…';
+            const {signal}=this.stepRequest=new AbortController();
+            try {
+                const inspection=await TableRegistry.inspectJoin(step,signal,this.state.steps);
+                if(signal.aborted || !body.isConnected) return;
+                const stats=Joiner.summarizeInspection(inspection,step.type);
+                body.textContent='左表覆盖 '+stats.leftMatched+'/'+stats.leftRows+' · 匹配 '+stats.matched+' 对';
+                const sample=document.createElement('div');
+                for(const [key,label] of [['leftOnly','左表未匹配'],['rightOnly','右表未匹配'],['duplicate','重复匹配']]) {
+                    const count=key==='duplicate'?stats.leftMultiple:stats[key];
+                    if(!count) continue;
+                    action(label+' '+count,()=>{
+                        const data=Joiner.diagnosticSample(inspection,key,step);
+                        sample.replaceChildren(TableBuilder.buildJoinSample({...data,label}));
+                    },body);
+                }
+                body.append(sample);
+            } catch(error) {if(!signal.aborted) body.textContent=error.message;}
+        });
+        action('删除'+label,()=>{
+            const repairs=new Map();
+            const request=(key,description,choices)=>{
+                open();
+                const caption=document.createElement('label'), select=document.createElement('select');
+                caption.textContent=description;
+                select.add(new Option('选择替代字段',''));
+                for(const field of choices) select.add(new Option(field,field));
+                caption.append(select);
+                body.append(caption);
+                const apply=action('确认替代字段',()=>{
+                    repairs.set(key,select.value);
+                    this.changeStep(index,null,{repairs,request});
+                },body);
+                apply.disabled=true;
+                select.onchange=()=>apply.disabled=!select.value;
+                action('取消',()=>{body.replaceChildren();$('draftRelations').focus();},body);
+                select.focus();
+            };
+            this.changeStep(index,null,{repairs,request});
+        });
+        item.append(box,body);
+    },
+    changeStep(index,replacement,repair) {
+        if(this._committing || this._saveRequest) return;
+        const before=this.draftSnapshot();
+        const chain=Store.withJoinSteps([before.config],Store.getViews().concat(before.steps));
+        const current=chain[index], last=chain.length-1;
+        if(!current || last<1) return;
+        const tokens=step=>Joiner.buildSelectTokens(step.select).map(t=>({...t,side:['r','right'].includes(t.side)?'r':'l'}));
+        const headers=step=>[...this.sources.values()].find(s=>s.source===step)?.headers || [];
+        const steps=[];
+        let config;
+        // Copy the affected path. Saved views can still share the old steps.
+        if(!replacement && index===last) {
+            const previous=chain[last-1], columns=headers(previous), fields=tokens(previous);
+            const kept=tokens(current).filter(t=>t.side==='l').map(t=>{
+                const source=fields[columns.indexOf(t.col)];
+                return source && {...source,alias:t.alias || source.alias};
+            }).filter(Boolean);
+            if(!kept.length) return Toast.show('请先从前面的表中至少选择一个输出字段。',true);
+            const {left,right,leftRef,rightRef,type,on}=previous;
+            config={...current,left,right,leftRef,rightRef,type,on,select:kept.map(formatOutput).join(',')};
+            steps.push(...before.steps.filter(step=>chain.slice(0,last-1).includes(step)));
+        } else {
+            steps.push(...before.steps.filter(step=>chain.slice(0,index).includes(step)));
+            let remap, parent;
+            for(let i=index;i<=last;i++) {
+                const old=chain[i];
+                if(i===index && !replacement) {
+                    const fields=tokens(old);
+                    remap=new Map(headers(old).map((name,k)=>[name,fields[k]?.side==='l'?fields[k].col:null]));
+                    parent={left:old.left,leftRef:old.leftRef};
+                    continue;
+                }
+                const next={...(i===index?replacement:old),...parent};
+                const fields=tokens(old), kept=[];
+                fields.forEach((field,k)=>{
+                    const col=field.side==='l' && remap ? remap.get(field.col) : field.col;
+                    if(col) kept.push({k,field:{...field,col}});
+                });
+                if(!kept.length) return Toast.show('删除后没有输出字段，请先选择其他表的字段。',true);
+                next.select=kept.map(entry=>formatOutput(entry.field)).join(',');
+                if(remap) {
+                    const pairs=[];
+                    for(const pair of old.on.split(',')) {
+                        const [l,r]=pair.split('=').map(v=>v.trim());
+                        let col=remap.get(l);
+                        if(!col) {
+                            const choices=[...new Set([...remap.values()].filter(Boolean))];
+                            const key=JSON.stringify([i,l,r]);
+                            col=repair.repairs.get(key);
+                            if(!choices.includes(col)) {
+                                const description='第 '+(i+1)+' 步将失去 '+l+'，请为 '+old.right+'.'+r+' 选择新的左表字段';
+                                return repair.request(key,description,choices);
+                            }
+                        }
+                        pairs.push(col+'='+r);
+                    }
+                    next.on=pairs.join(',');
+                }
+                if(i===last) {config=next;break;}
+                next.id=Store.generateDocId();
+                next.view=this.makeUniqueName('关联步骤 · '+before.config.view+' · '+(i+1)+' · '+next.id.slice(-6));
+                steps.push(next);
+                const source=TableRegistry.getJoinSources(steps).find(item=>item.source===next);
+                if(!source || source.error || source.headers.length!==kept.length) return Toast.show(source?.error || '请核对步骤字段。',true);
+                const columns=headers(old);
+                remap=new Map(kept.map(({k},j)=>[columns[k],source.headers[j]]));
+                parent={left:next.view,leftRef:{kind:'view',id:next.id}};
+            }
+        }
+        if(!replacement && !confirm('删除第 '+(index+1)+' 步与来源“'+current.right+'”？将移除相关输出列并重新计算后续结果。可在草稿中撤销。')) return;
+        this.rememberDraft(before);
+        this.restoreDraft({...before,config,steps,dirty:true});
+        $('draftPath').open=true;
+        $('draftRelations').focus();
+    },
     bindDraftFields() {
         const d = this.draft;
+        this.stepRequest?.abort();
         const steps = $('draftSteps');
         steps.replaceChildren();
         const describeStep = (step,parents) => {
@@ -1845,6 +2047,7 @@ const JoinEditor = {
             );
             const item = document.createElement('li');
             item.textContent = (step.type || 'inner').toUpperCase()+' · '+conditions.join(' 且 ');
+            this.stepControls(item,step,parents,steps.children.length);
             steps.append(item);
         };
         const {origins,path} = this.sourceOrigins(describeStep);
@@ -1899,6 +2102,8 @@ const JoinEditor = {
         const {sources,linked} = this.draft;
         const fields = this.draftOrder();
         $('draftUndo').disabled = !this.draft.undo.length;
+        $('draftUndo').title=this.draft.undo.length?'撤销关联草稿修改（Ctrl / ⌘ + Z）':'没有可撤销的关联草稿修改';
+        $('draftRedo').title=this.draft.redo.length?'重做关联草稿修改':'没有可重做的关联草稿修改';
         $('draftRedo').disabled = !this.draft.redo.length;
         const row = $('draftHeaders');
         const focus = i => (row.querySelector('[data-index="'+i+'"]') || $('draftAdd')).focus();
@@ -1944,6 +2149,7 @@ const JoinEditor = {
         }
         this.updateFieldCount();
         this.highlightHeaders();
+        $('previewArea').dispatchEvent(new CustomEvent('ota:fieldsChanged'));
         this.renderDraftRows();
     },
     syncHeaders() {
@@ -1955,6 +2161,7 @@ const JoinEditor = {
                 delete header.dataset.filterTitle;
                 delete header.dataset.pick;
             }
+            $('previewArea').dispatchEvent(new CustomEvent('ota:fieldsChanged'));
             return;
         }
         this.highlightHeaders();
@@ -2265,7 +2472,17 @@ const JoinEditor = {
                 if(this._saveRequest === request) { this._saveRequest = null; this.updateSaveState(); }
             }
         }
-        if(!dispatch('view:upsert', payload)) return;
+        if(!dispatch('view:upsert', {...payload,allowUndo:true})) return;
+        const undo=$('undoJoinSave'), project=Store.getActiveProject();
+        clearTimeout(this.undoTimeout);
+        undo.hidden=false;
+        undo.onclick=()=>{
+            undo.hidden=true;
+            if(project!==Store.getActiveProject() || !dispatch('view:undoSave')) return Toast.show('视图状态已改变，无法撤销保存。',true);
+            document.dispatchEvent(new CustomEvent('ota:joinChanged',{detail:{}}));
+            Toast.show('已撤销本次 JOIN 保存');
+        };
+        this.undoTimeout=setTimeout(()=>undo.hidden=true,15000);
         this._committing = true;
         const controls = $('joinModal').querySelectorAll('.join-head,.join-body,.join-save-actions');
         controls.forEach(section => { section.inert = true; });

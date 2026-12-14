@@ -1,4 +1,4 @@
-OTA.define('app', ["runtime","exporter","store","joiner","join-editor","clipboard","selection","filter-engine","table-builder","source-controller","cell-edit-controller","filter-controller","modal-controller","tab-controller","export-controller","dispatch","table-registry","keyboard-controller","view-manager","query-service","background-service","table-utils","extraction-session"], ({$, createEl, escapeHtml, formatBytes, Tooltip, Toast}, {Exporter}, {APP_VERSION, WORKSPACE_SCHEMA_VERSION, COPY_FORMATS, Store}, {Joiner}, {JoinEditor}, {ClipboardFormatter}, {Select}, {FilterEngine}, {TableBuilder}, {SourceController}, {CellEditController}, {FilterController}, {ModalController}, {TabController}, {ExportController}, {dispatch}, {TableRegistry}, {KeyboardController}, {ViewManager}, {QueryService}, {BackgroundService}, {TableUtils}, {ExtractionSession}) => {
+OTA.define('app', ["runtime","exporter","store","joiner","join-editor","clipboard","selection","filter-engine","table-builder","source-controller","cell-edit-controller","filter-controller","modal-controller","tab-controller","export-controller","dispatch","table-registry","keyboard-controller","view-manager","query-service","background-service","table-utils","extraction-session","preview-workbench"], ({$, createEl, escapeHtml, formatBytes, Tooltip, Toast}, {Exporter}, {APP_VERSION, WORKSPACE_SCHEMA_VERSION, COPY_FORMATS, Store}, {Joiner}, {JoinEditor}, {ClipboardFormatter}, {Select}, {FilterEngine}, {TableBuilder}, {SourceController}, {CellEditController}, {FilterController}, {ModalController}, {TabController}, {ExportController}, {dispatch}, {TableRegistry}, {KeyboardController}, {ViewManager}, {QueryService}, {BackgroundService}, {TableUtils}, {ExtractionSession}, {Workbench}) => {
 /* Main App */
 const App = {
     raw: [], rendered: [],
@@ -395,7 +395,7 @@ const App = {
         const el = $('analysisState');
         if(!el) return;
         const ui = Store.getActiveUI();
-        const filterCount = (ui.globalFilter ? 1 : 0)
+        const filterCount = Object.values(ui.valueFilters || {}).reduce((n,cols)=>n+Object.keys(cols).length,0) + (ui.globalFilter ? 1 : 0)
             + Object.values(ui.rules || {}).reduce((sum, rules) => sum + ['filter','hl','focus'].filter(key => {
                 const value = rules && rules[key];
                 return Array.isArray(value) ? value.length > 0 : Boolean(String(value || '').trim());
@@ -413,34 +413,98 @@ const App = {
         if(typeof container.replaceChildren === 'function') container.replaceChildren();
         else container.innerHTML = '';
         const ui = Store.getActiveUI();
-        const add = (label, clear) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'filter-chip';
-            button.title = `移除 ${label}`;
-            button.setAttribute('aria-label', button.title);
-            const caption = createEl('span', 'filter-chip-label');
-            caption.textContent = label;
-            const remove = createEl('span', 'filter-chip-remove');
-            remove.textContent = '×';
-            remove.setAttribute('aria-hidden', 'true');
-            button.appendChild(caption);
-            button.appendChild(remove);
-            button.onclick = clear;
-            container.appendChild(button);
+        const sync=()=>{
+            const next=Store.getActiveUI();
+            $('globalFilter').value=next.globalFilter || '';
+            $('checkOnlyHl').checked=!!next.onlyHighlighted;
+            this.syncRules();
         };
-        if(ui.globalFilter) add(`全局: ${ui.globalFilter}`, () => dispatch('filter:global', { value:'' }));
-        Object.entries(ui.rules || {}).forEach(([table, rules]) => {
-            ['filter','hl','focus'].forEach(field => {
-                const value = rules && rules[field];
-                const active = Array.isArray(value) ? value.length > 0 : Boolean(String(value || '').trim());
-                if(active) add(`${table} · ${({filter:'行筛选',hl:'高亮',focus:'显示列'})[field]} · ${Array.isArray(value) ? value.join(', ') : value}`, () => dispatch('rule:set', { table, field, value:Array.isArray(value) ? [] : '' }));
-            });
-        });
-        Object.entries(ui.columnFilters || {}).forEach(([table, columns]) => Object.entries(columns || {}).forEach(([column, value]) => {
-            if(String(value || '').trim()) add(`${table}.${column}: ${value}`, () => dispatch('filter:column', { table, column, value:'' }));
-        }));
-        (Array.isArray(Store.getEnabledViews()) ? Store.getEnabledViews() : []).forEach(view => add(`JOIN: ${view}`, () => dispatch('view:setEnabled', { enabledViews:Store.getEnabledViews().filter(name => name !== view) })));
+        const add=(label,clear,edit)=>{
+            const chip=createEl('span','filter-chip');
+            const caption=createEl('button','filter-chip-label'),remove=createEl('button','filter-chip-remove');
+            caption.type=remove.type='button';
+            caption.textContent=label;
+            caption.title='编辑 '+label;
+            caption.onclick=()=>edit(caption);
+            remove.title='移除 '+label;
+            remove.setAttribute('aria-label',remove.title);
+            remove.textContent='×';
+            remove.onclick=()=>{clear();sync();};
+            chip.appendChild(caption);
+            chip.appendChild(remove);
+            container.appendChild(chip);
+        };
+        const change=(title,value,apply)=>caption=>{
+            const input=createEl('input');
+            input.type='text';
+            input.value=value;
+            input.setAttribute('aria-label',title);
+            caption.replaceWith(input);
+            const finish=()=>{
+                input.replaceWith(caption);
+                caption.focus();
+            };
+            input.onkeydown=e=>{
+                if(e.isComposing || !['Enter','Escape'].includes(e.key)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                input.onblur=null;
+                finish();
+                if(e.key==='Enter') {apply(input.value);sync();}
+            };
+            input.onblur=()=>input.replaceWith(caption);
+            input.focus();
+            input.select();
+        };
+        let active=!!(ui.globalFilter || ui.onlyHighlighted);
+        if(ui.globalFilter) {
+            const set=value=>dispatch('filter:global',{value});
+            add('全局: '+ui.globalFilter,()=>set(''),change('全局筛选',ui.globalFilter,set));
+        }
+        if(ui.onlyHighlighted) add('只看高亮',()=>dispatch('ui:set',{key:'onlyHighlighted',value:false}),()=>this.setSidebarTab('config'));
+        for(const [table,rules] of Object.entries(ui.rules || {})) {
+            for(const field of ['filter','hl','focus']) {
+                const value=rules?.[field];
+                if(!(Array.isArray(value)?value.length:String(value || '').trim())) continue;
+                if(field==='filter') active=true;
+                const title=table+' · '+({filter:'行筛选',hl:'高亮',focus:'显示列'})[field];
+                const set=value=>dispatch('rule:set',{table,field,value});
+                add(title+' · '+(Array.isArray(value)?value.join(', '):value),()=>set(field==='focus'?[]:''),()=>{
+                    $('targetTableSelect').value=table;
+                    this.openTableRules(table);
+                    $({filter:'filterInput',hl:'hlInput',focus:'focusColsInput'}[field]).focus();
+                });
+            }
+        }
+        for(const [table,columns] of Object.entries(ui.columnFilters || {})) {
+            for(const [column,value] of Object.entries(columns || {})) {
+                if(!String(value || '').trim()) continue;
+                active=true;
+                const set=value=>dispatch('filter:column',{table,column,value});
+                add(table+'.'+column+': '+value,()=>set(''),anchor=>FilterController.show(table,column,anchor));
+            }
+        }
+        for(const [table,columns] of Object.entries(ui.valueFilters || {})) {
+            for(const [column,{value,exclude}] of Object.entries(columns)) {
+                active=true;
+                const set=value=>dispatch('filter:value',{table,column,value,exclude});
+                const label=table+'.'+column+(exclude?' ≠ ':' = ');
+                add(label+(value || '（空值）'),()=>set(),change(label,value,set));
+            }
+        }
+        for(const view of Store.getEnabledViews() || []) add('JOIN: '+view,()=>dispatch('view:setEnabled',
+            {enabledViews:Store.getEnabledViews().filter(name=>name!==view)}),()=>JoinEditor.editResult(view));
+        if(active || Store.canUndoFilters()) {
+            const reset=createEl('button','sm ghost');
+            reset.type='button';
+            reset.textContent=active?'清空筛选':'撤销清空筛选';
+            reset.onclick=()=>{
+                dispatch(active?'filter:reset':'filter:undoReset');
+                sync();
+            };
+            if(container.prepend) container.prepend(reset);
+            else container.appendChild(reset);
+        }
     },
 
     updateStorageStatus(detail={}) {
@@ -864,19 +928,26 @@ const App = {
 
     bind() {
         this.bindToolMenus();
-        $('fieldFinder').oninput = () => this.renderFieldMatches();
+        Workbench.init(name=>{
+            const picker=$('previewTableSelect');
+            if($('previewTablePicker').classList.contains('active')) {
+                picker.value=name;
+                picker.onchange({target:picker});
+            } else this.navigateTable(name);
+        },()=>this.requestRender());
+        $('fieldScope').onchange=()=>this.renderFieldMatches();
+        $('clearFieldSearch').onclick=()=>{
+            $('fieldFinder').value=$('fieldScope').value='';
+            this.renderFieldMatches();
+            $('fieldFinder').focus();
+        };
+        $('fieldFinder').oninput = () => {this.fieldLimit=100;this.renderFieldMatches();};
+        $('previewArea').addEventListener('ota:fieldsChanged',()=>this.renderFieldMatches());
         $('fieldFinder').onkeydown = event=>{
-            if(event.key==='Enter' && !event.isComposing) $('fieldMatches').querySelector('button')?.click();
+            if(event.key==='Enter' && !event.isComposing) $('fieldMatches').querySelector('button[data-field]')?.click();
         };
-        $('fieldRules').onclick = () => {
-            const table = $('fieldRules').dataset.name;
-            $('targetTableSelect').value = table;
-            this.syncRules();
-            this.setSidebarTab('config');
-            const trigger = document.querySelector('[aria-controls="ruleSettingsBody"]');
-            if(trigger.getAttribute('aria-expanded')!=='true') trigger.click();
-            $('filterInput').focus();
-        };
+        $('fieldRules').onclick = () => this.openTableRules($('fieldRules').dataset.name);
+
         $('navAll').onclick = () => this.navigateTable('');
         $('tableNavSearch').oninput = () => this.filterTableLinks();
         $('tableNavSearch').onkeydown = event=>{
@@ -999,12 +1070,7 @@ validflag Time      Level   Message                 Code
             dispatch('ui:set', { key:'tablePages', value:{} });
         };
         if($('previewTableSelect')) $('previewTableSelect').onchange = e => {
-            const ui = Store.curr().ui;
-            const previewTable = e.target.value || '';
-            const tablePages = Object.assign({}, ui.tablePages || {});
-            if(previewTable) tablePages[previewTable] = 1;
-            dispatch('ui:set', { key:'previewTable', value:previewTable });
-            dispatch('ui:set', { key:'tablePages', value:tablePages });
+            dispatch('ui:set', {key:'previewTable',value:e.target.value || ''});
         };
 
         if($('clearLocalDataBtn')) $('clearLocalDataBtn').onclick = async () => {
@@ -1151,13 +1217,16 @@ validflag Time      Level   Message                 Code
             <span>保存当前工作区</span><kbd>Ctrl/⌘ S</kbd>
             <span>撤销 / 重做单元格编辑</span><span><kbd>Ctrl/⌘ Z</kbd> <kbd>Ctrl/⌘ Y</kbd></span>
             <span>重命名当前工程</span><kbd>F2</kbd>
+            <span>在当前表跨页查找</span><kbd>Ctrl/⌘ F</kbd>
+            <span>上一表 / 下一表</span><kbd>Ctrl PageUp / PageDown</kbd>
+            <span>返回最近查看的表</span><kbd>Alt + 反引号</kbd>
             <span>全选当前预览表</span><kbd>Ctrl/⌘ A</kbd>
             <span>聚焦上一张 / 下一张卡片</span><span><kbd>↑</kbd> <kbd>↓</kbd></span>
             <span>聚焦首张 / 末张卡片</span><span><kbd>Home</kbd> <kbd>End</kbd></span>
             <span>选中聚焦的卡片编辑</span><span><kbd>Enter</kbd> <kbd>Space</kbd></span>
             <span>卡片改名 / 删除</span><span><kbd>F2</kbd> <kbd>Delete</kbd></span>
             <span>调整卡片拼接顺序</span><kbd>Alt ↑ / ↓</kbd>
-        </div><p>卡片可双击改名，拖动手柄调整拼接顺序。眼睛按钮决定数据是否进入分析结果；隐藏的卡片仍可选中编辑。删除后 15 秒内可撤销最近一张卡片。</p>
+        </div><p>右键单元格可精确筛选或排除该值。右键表头可排序、冻结或隐藏列，拖动表头调整显示顺序。双击表名设置临时别名。精确筛选、冻结、别名和选区只在本次页面会话中保留。</p><p>卡片可双击改名，拖动手柄调整拼接顺序。眼睛按钮决定数据是否进入分析结果；隐藏的卡片仍可选中编辑。删除后 15 秒内可撤销最近一张卡片。</p>
         <p>卡片较多时可展开列表，选中卡片后自动收起；八张起可搜索卡片名称。搜索只影响左侧列表，清除后可调整拼接顺序。点击卡片的待确认或失败状态可直接打开解析详情。</p>
         <p>在原文框粘贴会插入到光标处或替换选区。点击原文标题旁的铅笔图标可带着当前选区全屏编辑。左侧显示原文行号，长行可开启“自动换行”。在原文框或完整编辑器中，Ctrl/⌘+F 查找，Ctrl/⌘+H 替换，Ctrl/⌘+G 跳到指定行。完整编辑器中按 Ctrl/⌘+S 保存，按 Esc 放弃草稿。超过 512 Ki 字符时，原文框显示只读预览，在预览中粘贴会替换整份原文。</p>
         <p>“工作区”菜单提供备份、恢复和本地保存设置。关闭“本地保存原文”后，原文只保留在当前页面，刷新后不会恢复；规则和界面偏好仍会保存。</p>
@@ -1301,26 +1370,57 @@ validflag Time      Level   Message                 Code
         if(exportRemaining) $('exportRemainingJoin').onclick = () => {ModalController.close();exportRemaining();};
     },
 
+    openTableRules(table) {
+        $('targetTableSelect').value=table;
+        this.syncRules();
+        this.setSidebarTab('config');
+        const trigger=document.querySelector('[aria-controls="ruleSettingsBody"]');
+        if(trigger.getAttribute('aria-expanded')!=='true') trigger.click();
+        $('filterInput').focus();
+    },
     renderFieldMatches() {
         const list = $('fieldMatches');
         const query = $('fieldFinder').value.trim().toLowerCase();
         list.innerHTML = '';
         let count = 0;
+        const tables=new Set();
+        const ui=Store.getActiveUI(), scope=$('fieldScope').value, groups=new Map(), matches=[];
         for(const header of this.fieldHeaders || []) {
             const name = header.closest('table').dataset.tableName;
             const field = header.dataset.filterColumn;
             if(query && !(name+'.'+field).toLowerCase().includes(query)) continue;
-            if(++count > 50) continue;
+            const filtered=!!(ui.columnFilters?.[name]?.[field] || ui.valueFilters?.[name]?.[field]);
+            const picked=header.dataset.pick ? header.getAttribute('aria-pressed')==='true' : ui.rules[name]?.focus?.includes(field);
+            if(scope==='filtered' && !filtered || scope==='picked' && !picked) continue;
+            tables.add(name);
+            matches.push(field);
+            if(++count > (this.fieldLimit || 100)) continue;
+            if(!groups.has(name)) {
+                const group=createEl('details'), summary=createEl('summary');
+                group.open=true;
+                summary.textContent=name;
+                group.appendChild(summary);
+                groups.set(name,group);
+                list.appendChild(group);
+            }
             const button = createEl('button','sm ghost');
             button.type = 'button';
+            button.dataset.field=field;
             button.title = name+'.'+field;
+            if(Workbench.panel?.last===button.title) button.setAttribute('aria-current','true');
             const label = createEl('span'), source = createEl('small');
             label.textContent = field;
-            source.textContent = name;
+            const sample=header.closest('table').querySelector('td[data-c="'+(header.dataset.vc ?? header.parentElement.rowIndex)+'"]')?.textContent;
+            const type=!sample ? '' : /^-?\d+(?:\.\d+)?$/.test(sample) ? '数字' : /^\d{4}-\d{2}-\d{2}/.test(sample) ? '日期' : '文本';
+            source.textContent=(picked?'✓ ':'')+(filtered?'● ':'')+type;
+            source.title='按当前页首行推测 · ✓ 已选 · ● 已筛选';
             button.appendChild(label);
             button.appendChild(source);
             button.onclick = event=>{
                 event.stopPropagation();
+                if(Workbench.panel) Workbench.panel.last=button.title;
+                list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+                button.setAttribute('aria-current','true');
                 header.scrollIntoView({block:'nearest',inline:'nearest'});
                 header.focus({preventScroll:true});
                 // Let the navigation scroll finish before the filter's scroll-dismiss listener runs.
@@ -1329,16 +1429,27 @@ validflag Time      Level   Message                 Code
                     if(header.isConnected && document.activeElement===header) header.click();
                 });
             };
-            list.appendChild(button);
+            groups.get(name).appendChild(button);
         }
-        $('fieldCount').textContent = !count ? '没有匹配字段' : count>50 ? '显示前 50 个，共 '+count+' 个字段' : count+' 个字段';
+        const use=$('useFieldMatches');
+        use.hidden=tables.size!==1 || !matches.length || !(query || scope) || matches.length===this.fieldHeaders?.length;
+        use.onclick=()=>dispatch('filter:focus',{table:groups.keys().next().value,columns:matches});
+        $('clearFieldSearch').hidden=!(query || scope);
+        const limit=this.fieldLimit || 100;
+        if(count>limit) {
+            const more=createEl('button','sm ghost');
+            more.type='button';
+            more.textContent='再显示 '+Math.min(100,count-limit)+' 个字段';
+            more.onclick=()=>{this.fieldLimit=limit+100;this.renderFieldMatches();};
+            list.appendChild(more);
+        }
+        $('fieldCount').textContent = !count ? '没有匹配字段' : count>limit ? '显示前 '+limit+' 个，共 '+count+' 个字段' : count+' 个字段';
     },
     syncFieldPanel(div,tables) {
         const panel = $('fieldPanel');
         if(!panel || !div.querySelectorAll) return;
-        const card = Store.getDocument().id;
-        if(this.fieldCard!==card) $('fieldFinder').value = '';
-        this.fieldCard = card;
+
+        this.fieldLimit=100;
         this.fieldHeaders = div.querySelectorAll('[data-filter-column]');
         panel.hidden = !this.fieldHeaders.length;
         const target = tables.length===1 ? tables[0].table.name : '';
@@ -1579,6 +1690,7 @@ validflag Time      Level   Message                 Code
         const focusedJoin = document.activeElement?.dataset?.joinFocus;
         const pendingJoin = this._joinFocus?.cardId === Store.getDocument()?.id ? this._joinFocus : null;
         this._joinFocus = pendingJoin;
+        Workbench.capture(div);
         div.innerHTML = '';
         this.rendered = []; Select.clear();
         TableRegistry.setPreview([]);this.updateWorkspaceSummary();
@@ -1669,7 +1781,7 @@ validflag Time      Level   Message                 Code
 
         tablesToRender.forEach(({table:t, res, tIdx}) => {
             const colFilters = (ui.columnFilters && ui.columnFilters[t.name]) || {};
-            const filterCount = Object.values(colFilters).filter(v => (v ?? '').toString().trim()).length;
+            const filterCount = Object.keys(ui.valueFilters?.[t.name] || {}).length + Object.values(colFilters).filter(v => (v ?? '').toString().trim()).length;
             const isCollapsed = ui.collapsedTables && ui.collapsedTables[t.name] && t.name !== pendingJoin?.name;
 
             const card = createEl('div', 'table-container');
@@ -1688,11 +1800,11 @@ validflag Time      Level   Message                 Code
             const identity = createEl('span','table-meta-identity');
             const nameSpan = createEl('span', 'table-title');
             nameSpan.textContent = t.name;
-            nameSpan.title = t.name;
+            Workbench.title(nameSpan,t.name);
             identity.appendChild(nameSpan);
             if(t.isView) {
                 const badge = createEl('span','meta-tag table-view-badge');
-                badge.textContent = 'VIEW';
+                badge.textContent = '关联视图';
                 identity.appendChild(badge);
             } else if(t.editSource === null) {
                 const badge = createEl('span','meta-tag');
@@ -1701,8 +1813,15 @@ validflag Time      Level   Message                 Code
             }
             summary.appendChild(identity);
             const counts = createEl('span','table-meta-counts');
-            const rowTag = createEl('span','meta-tag'); rowTag.textContent = `Row: ${TableUtils.rowCount(t)}`; counts.appendChild(rowTag);
-            const showTag = createEl('span','meta-tag'); showTag.textContent = `Show: ${res.totalRows ?? res.rows.length}`; counts.appendChild(showTag);
+            const shown=res.totalRows ?? res.rows.length, total=TableUtils.rowCount(t);
+            if(total!==shown) {
+                const rowTag=createEl('span','meta-tag');
+                rowTag.textContent='共 '+total+' 行';
+                counts.appendChild(rowTag);
+            }
+            const showTag=createEl('span','meta-tag');
+            showTag.textContent='显示 '+shown+' 行';
+            counts.appendChild(showTag);
             summary.appendChild(counts);
             if(singleTableView) {
                 const modeTag = createEl('span', 'meta-tag');
@@ -1747,6 +1866,14 @@ validflag Time      Level   Message                 Code
                     button.onclick = event => {event.stopPropagation();perform();};
                     commands.appendChild(button);
                 }
+            }
+            if(!t.isView) {
+                const single=createEl('button','sm ghost');
+                single.type='button';
+                single.textContent='导出当前表';
+                single.title='仅导出 '+t.name+' · 全部页的 '+shown+' 行、'+res.headers.length+' 个显示列';
+                single.onclick=()=>ExportController.exportExcel('preview',{rawTable:t.name});
+                commands.appendChild(single);
             }
             const viewControls = createEl('div','table-meta-view-controls');
             if(!isCollapsed && t.headers.length) {
@@ -1813,7 +1940,9 @@ validflag Time      Level   Message                 Code
             div.appendChild(card);
         });
         JoinEditor.syncHeaders();
+        Workbench.restore(div,tablesToRender,combined.map(t=>t.name));
         this.syncFieldPanel(div,tablesToRender);
+        if(Workbench.panel) $('fieldMatches').scrollTop=Workbench.panel.fieldTop || 0;
         if(joinHeader && !ModalController.activeContainer) {
             joinHeader.focus({preventScroll:true});
             if(joinHeader.dataset.joinFocus === pendingJoin?.name) {

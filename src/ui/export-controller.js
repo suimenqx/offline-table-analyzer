@@ -44,7 +44,7 @@ const ExportController = {
                 docId:doc?.id, sourceRevision:doc?.sourceRevision, viewRevision:Store.viewRevision,
             },mode,scope);
             return Exporter.createExcelBytes(tables);
-        },this._getPrefix(scope.table || mode),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xlsx',validate,
+        },this._getPrefix(scope.table || scope.rawTable || mode),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xlsx',validate,
         error => {
             if(!error.unavailableViews?.length || !this._onUnavailable) return false;
             this._onUnavailable(error.unavailableViews, scope.table ? null : () => this.exportExcel(mode,{

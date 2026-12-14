@@ -3,7 +3,7 @@ import {readSheet} from 'read-excel-file/node';
 
 const cards = page => page.locator('#cardList .data-card');
 const raw = name => JSON.stringify([{id:'1', name}, {id:'2', name}]);
-const shown = page => page.locator('.table-container .meta-tag').filter({hasText:/^Show:/}).first();
+const shown = page => page.locator('.table-container .meta-tag').filter({hasText:/^显示 /}).first();
 
 async function parse(page, text) {
   await page.locator('#rawInput').fill(text);
@@ -74,18 +74,18 @@ test('卡片显示解析摘要，结果栏统计整个筛选结果；编辑退�
   await expect(cards(page).last().locator('.data-card-summary')).toContainText('3 行');
   await expect(page.locator('#datasetSummary')).toContainText('显示 2/2 张卡片 · 1 表 · 5 行');
   await cards(page).last().locator('[data-card-act="visible"]').click();
-  await expect(shown(page)).toHaveText('Show: 2');
+  await expect(shown(page)).toHaveText('显示 2 行');
   await cards(page).first().click();
   await cards(page).last().click();
   await expect(page.locator('#rawInput')).toHaveValue(b);
-  await expect(shown(page)).toHaveText('Show: 2');
+  await expect(shown(page)).toHaveText('显示 2 行');
   await expect(page.locator('#previewArea tbody tr').first()).toContainText('A');
   await expect(page.locator('#datasetSummary')).toContainText('显示 1/2 张卡片 · 1 表 · 2 行');
   await page.locator('#formatSelect').selectOption('json');
   await page.locator('#rawInput').fill('{broken');
   await page.locator('#parseBtn').click();
   await expect(cards(page).last().locator('.card-status-label')).toHaveText('解析失败');
-  await expect(shown(page)).toHaveText('Show: 2');
+  await expect(shown(page)).toHaveText('显示 2 行');
   const pending=page.waitForEvent('download');
   await page.locator('#exportFullBtn').click();
   const download=await pending;
@@ -100,7 +100,7 @@ test('键盘和拖拽排序改变拼接顺序，不改变编辑对象或记录�
   await parse(page, raw('A'));
   await page.locator('#addCardBtn').click();
   await parse(page, raw('B'));
-  await expect(shown(page)).toHaveText('Show: 4');
+  await expect(shown(page)).toHaveText('显示 4 行');
   await cards(page).last().focus();
   await cards(page).last().press('Alt+ArrowUp');
   await expect(cards(page).first().locator('.data-card-title')).toHaveText('数据段 2');
@@ -114,7 +114,7 @@ test('键盘和拖拽排序改变拼接顺序，不改变编辑对象或记录�
   await expect(cards(page).last()).toHaveClass(/active/);
   await expect(page.locator('#rawInput')).toHaveValue(raw('B'));
   await expect(page.locator('#previewArea tbody tr').first()).toContainText('A');
-  await expect(shown(page)).toHaveText('Show: 4');
+  await expect(shown(page)).toHaveText('显示 4 行');
   await expect(page.locator('#cardFeedback')).toContainText('拼接顺序');
 });
 

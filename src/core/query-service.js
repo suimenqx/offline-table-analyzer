@@ -27,6 +27,7 @@ function querySignature(ui, meta) {
         displayTables:ui.displayTables || null,
         enabledViews:ui.enabledViews || null,
         rules:ui.rules || {},
+        valueFilters:ui.valueFilters || {},
         columnFilters:ui.columnFilters || {},
         tableSorts:ui.tableSorts || {},
         globalFilter:ui.globalFilter || '',
@@ -180,11 +181,14 @@ const QueryService = {
         return tables;
     },
     /** Derive complete workbook tables in either execution context; never paginate or mutate the input. */
-    getExportTables(input={}, mode='full', {table,omitViews=[]}={}) {
+    getExportTables(input={}, mode='full', {table,rawTable,omitViews=[]}={}) {
         const {rawTables=[], globalViews=[]} = input;
         let {ui={}} = input;
         if(mode === 'raw') return this.collectTables(rawTables, [], {}, false);
-        if(table) {
+        if(rawTable) {
+            if(!rawTables.some(t=>t.name===rawTable)) throw new Error('原表已不可用，请重新选择');
+            ui={...ui,displayTables:[rawTable],enabledViews:[],exportOnlyChecked:true};
+        } else if(table) {
             const view = (ui.enabledViews || []).find(name => `JOIN:${name}` === table);
             if(!view) throw new Error('所选 JOIN 结果已不可用，请重新选择');
             ui = {...ui,displayTables:[],exportOnlyChecked:true,enabledViews:[view]};
@@ -219,6 +223,27 @@ const QueryService = {
             query.full = Object.freeze({...query.meta, tables:Object.freeze(tables)});
         }
         return query.full;
+    },
+
+    findCell(input,{table,text,after,back=false}) {
+        const index=indexedQuery(input).tables.find(item=>item.table.name===table)?.index;
+        if(!index || !text) return null;
+        const needle=text.toLowerCase(), width=index.headers.length, count=index.totalRows*width;
+        let pos=after ? after.row*width+after.column : back ? 0 : -1;
+        let previous, values;
+        for(let i=0;i<count;i++) {
+            pos=(pos+(back ? -1 : 1)+count)%count;
+            const row=Math.floor(pos/width), column=pos%width;
+            if(previous!==row) {
+                values=index.readRows(row,row+1)[0].d;
+                previous=row;
+            }
+            if(String(values[column] ?? '').toLowerCase().includes(needle)) {
+                const {size}=pageBounds(index.totalRows,1,input.ui?.pageSize);
+                return {row,column,page:1+Math.floor(row/size)};
+            }
+        }
+        return null;
     },
 
     getPagePreview(input={}) {

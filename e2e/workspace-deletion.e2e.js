@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 
 const tabs = page => page.locator('#tabsContainer .doc-tab');
 const cards = page => page.locator('#cardList .data-card');
-const shown = page => page.locator('.table-container .meta-tag').filter({ hasText:/^Show:/ }).first();
+const shown = page => page.locator('.table-container .meta-tag').filter({ hasText:/^显示 / }).first();
 const source = name => JSON.stringify([{ id:'1', name }]);
 
 async function parse(page, text) {
@@ -67,14 +67,14 @@ test('点击直接删除卡片并释放其后台数据，最后一张也能删�
   await page.locator('#addCardBtn').click();
   await expect(cards(page)).toHaveCount(2);
   await parse(page, source('B'));
-  await expect(shown(page)).toHaveText('Show: 2');
+  await expect(shown(page)).toHaveText('显示 2 行');
   await cards(page).first().click();
   await expect(page.locator('#rawInput')).toHaveValue(source('A'));
-  await expect(shown(page)).toHaveText('Show: 2');
+  await expect(shown(page)).toHaveText('显示 2 行');
   const ids = await cards(page).evaluateAll(nodes => nodes.map(node => node.dataset.cardId));
   await cards(page).last().locator('[data-card-act="remove"]').click();
   await expect(cards(page)).toHaveCount(1);
-  await expect(shown(page)).toHaveText('Show: 1');
+  await expect(shown(page)).toHaveText('显示 1 行');
   await expect.poll(() => page.evaluate(id => OTA.require('background-service').BackgroundService.hasDataset(id), ids[1])).toBe(false);
   expect(await page.evaluate(id => OTA.require('background-service').BackgroundService.hasDataset(id), ids[0])).toBe(true);
   await cards(page).first().locator('[data-card-act="remove"]').click();
@@ -94,7 +94,7 @@ test('点击直接删除卡片并释放其后台数据，最后一张也能删�
   await expect(page.locator('#rawInput')).toHaveValue('');
   await expect(page.locator('#rawInput')).toBeEnabled();
   await parse(page, source('fresh'));
-  await expect(shown(page)).toHaveText('Show: 1');
+  await expect(shown(page)).toHaveText('显示 1 行');
   expect(errors).toEqual([]);
   expect(dialogs).toEqual([]);
 });

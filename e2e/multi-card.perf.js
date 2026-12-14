@@ -42,7 +42,7 @@ for (const run of [1, 2, 3]) {
       await expect(page.locator('.data-card.active .data-card-summary')).toContainText(/\d[\d,]* 行/, { timeout: 90000 });
     };
     const metaShow = page.locator('.table-container').filter({ has: page.locator('.table-title', { hasText: /^CSV Table 1$/ }) })
-      .locator('.meta-tag').filter({ hasText: /^Show:/ });
+      .locator('.meta-tag').filter({ hasText: /^显示 / });
 
     const measure = async (label, action, settle) => {
       const started = performance.now();
@@ -54,26 +54,26 @@ for (const run of [1, 2, 3]) {
 
     // 卡 A
     await measure('paste-parse-card-a', pasteFile);
-    await expect(metaShow).toHaveText('Show: 100000', { timeout: 30000 });
+    await expect(metaShow).toHaveText('显示 100000 行', { timeout: 30000 });
     // 卡 B：新增 + 粘贴 + 解析（独立解析策略）
     await measure('add-card', () => page.locator('#addCardBtn').click(),
       () => expect(page.locator('.data-card')).toHaveCount(2));
     await measure('paste-parse-card-b', pasteFile);
     // 表池拼接：Show 计数 100000 → 200000 的可见更新耗时
     await measure('pool-concat-update', async () => {}, async () => {
-      await expect(metaShow).toHaveText('Show: 200000', { timeout: 90000 });
+      await expect(metaShow).toHaveText('显示 200000 行', { timeout: 90000 });
     });
     // 显隐切换：隐藏卡 B → 表池回落 10 万行
     await measure('visibility-hide-pool-shrink', async () => {
       await page.locator('.data-card').nth(1).locator('[data-card-act="visible"]').click();
     }, async () => {
-      await expect(metaShow).toHaveText('Show: 100000', { timeout: 90000 });
+      await expect(metaShow).toHaveText('显示 100000 行', { timeout: 90000 });
     });
     // 恢复可见 → 表池回 20 万行
     await measure('visibility-show-pool-grow', async () => {
       await page.locator('.data-card').nth(1).locator('[data-card-act="visible"]').click();
     }, async () => {
-      await expect(metaShow).toHaveText('Show: 200000', { timeout: 90000 });
+      await expect(metaShow).toHaveText('显示 200000 行', { timeout: 90000 });
     });
 
     expect(report.unexpectedRequests).toEqual([]);

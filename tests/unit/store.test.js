@@ -1079,3 +1079,22 @@ describe('JOIN tab recovery',()=>{
     assert.equal(Store.getActiveProject().id,'p2');
   });
 });
+
+it('清空筛选可撤销，保留高亮和列顺序，临时精确条件不写入卡片',()=>{
+  Store.transition('rule:set',{table:'Orders',field:'focus',value:['name','id']});
+  Store.transition('rule:set',{table:'Orders',field:'hl',value:'id=1'});
+  Store.transition('filter:global',{value:'name=A'});
+  Store.transition('filter:value',{table:'Orders',column:'id',value:'',exclude:true});
+  assert.equal(Store.getDocument().ui.valueFilters,undefined);
+  Store.transition('filter:reset');
+  assert.equal(Store.getActiveUI().globalFilter,'');
+  assert.deepEqual(Store.getActiveUI().rules.Orders.focus,['name','id']);
+  assert.equal(Store.getActiveUI().rules.Orders.hl,'id=1');
+  assert.equal(Store.transition('filter:undoReset'),true);
+  assert.equal(Store.getActiveUI().globalFilter,'name=A');
+  assert.deepEqual(Store.getActiveUI().valueFilters.Orders.id,{value:'',exclude:true});
+  Store.transition('filter:reset');
+  Store.transition('filter:global',{value:'id=2'});
+  assert.equal(Store.transition('filter:undoReset'),false);
+  assert.equal(Store.getActiveUI().globalFilter,'id=2');
+});

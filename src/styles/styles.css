@@ -1099,3 +1099,25 @@
     #fieldMatches button:hover { background:var(--primary-soft); }
 }
 @media(max-width:1100px) { #navScope { display:none; } }
+
+#gridMenu:not([hidden]) { position:fixed; z-index:5000; display:grid; padding:5px; max-height:90vh; overflow:auto; min-width:150px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); box-shadow:0 8px 26px #0002; }
+#gridMenu button { justify-content:flex-start; min-height:32px; }
+#gridFind:not([hidden]),.field-tools,.step-actions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+#gridFind { padding:6px 12px; background:var(--bg-card); font-size:12px; }
+#gridFind input,.field-tools select,.step-actions select { width:auto; min-width:0; max-width:100%; }
+#gridMenu[hidden],#gridFind[hidden],.field-tools [hidden],#undoJoinSave[hidden],.draft-badge[hidden] { display:none; }
+.table-scroll .grid-hit { outline:3px solid var(--primary); outline-offset:-3px; }
+.table-scroll table .pinned-field { position:sticky; left:0; z-index:2; background:var(--bg-card); box-shadow:2px 0 var(--border); }
+.table-scroll table th.pinned-field { z-index:5; }
+#fieldMatches summary { padding:5px; font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+#fieldMatches [aria-current] { background:var(--primary-soft); color:var(--primary); }
+.filter-chip { display:inline-flex; align-items:center; background:var(--bg-card); border:1px solid var(--border); }
+.filter-chip button { background:transparent; height:22px; padding:0 3px; font:inherit; border:none; color:inherit; white-space:nowrap; }
+.filter-chip button:hover { color:var(--primary); text-decoration:underline; }
+#draftSteps { max-height:36vh; overflow:auto; padding-inline-start:24px; }
+#draftSteps li { padding:5px 0; }
+.step-actions select { max-width:44%; }
+#jeScopeCounts { display:block; font-size:12px; color:var(--text-mid); }
+.filter-chip input,.table-title input { width:16ch; min-width:5ch; max-width:100%; height:24px; padding:2px 5px; font-size:12px; }
+.table-title[tabindex]:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+#draftSteps label select { display:block; max-width:100%; margin-block:4px; }

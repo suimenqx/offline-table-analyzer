@@ -235,3 +235,55 @@ test('刷新只恢复已确认的表头，取消后刷新不再恢复',async({pa
   await expect(head(page,'Orders','order')).toBeVisible();
   await expect(draft).toBeHidden();
 });
+
+test('逐步诊断、修改中间步骤、删除末步与撤销保存',async({page})=>{
+  await setup(page);
+  await link(page,'Customers','name','cid');
+  await link(page,'Regions','city','rid');
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+  await page.locator('#draftRelations').click();
+  const first=page.locator('#draftSteps li').first();
+  await first.getByText('检查匹配').click();
+  await expect(first).toContainText('左表覆盖 2/2');
+  await first.getByText('编辑第 1 步').click();
+  await first.getByLabel('步骤关联类型').selectOption('inner');
+  await first.getByText('应用到草稿').click();
+  await expect(first).toContainText('INNER');
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+  page.once('dialog',d=>d.accept());
+  await button(page,'删除第 2 步').click();
+  await expect(page.locator('#draftPath')).toBeHidden();
+  await expect(page.locator('#joinDraft tbody')).toContainText('Alice');
+  await page.locator('#draftUndo').click();
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+  await page.locator('#draftDone').click();
+  const result=page.locator('table[data-table-name^="JOIN:"]');
+  await expect(result).toContainText('南京');
+  await page.locator('#undoJoinSave').click();
+  await expect(result).toHaveCount(0);
+});
+
+test('重新打开已保存的多表视图，删除中间步骤时显式修复下游键',async({page})=>{
+  await setup(page);
+  await link(page,'Customers','name','cid');
+  await link(page,'Regions','city','rid');
+  await link(page,'Staff','owner','sid');
+  await page.locator('#draftDone').click();
+  const card=page.locator('.table-container').filter({has:page.locator('table[data-table-name^="JOIN:"]')});
+  await card.getByRole('button',{name:'添加字段'}).click();
+  await expect(page.locator('#joinDraft .draft-badge')).toBeHidden();
+  await expect(page.locator('#draftSource option')).toHaveCount(4);
+  await page.locator('#draftRelations').click();
+  await button(page,'删除第 2 步').click();
+  const apply=button(page,'确认替代字段');
+  await expect(apply).toBeDisabled();
+  await page.getByLabel(/请为 Staff.sid 选择新的左表字段/).selectOption('rid');
+  page.once('dialog',d=>d.accept());
+  await apply.click();
+  await expect(page.locator('#draftSteps li')).toHaveCount(2);
+  await expect(page.locator('#draftSteps li').last()).toContainText('Customers.rid = Staff.sid');
+  await expect(page.locator('#joinDraft .draft-badge')).toBeVisible();
+  await page.locator('#draftUndo').click();
+  await expect(page.locator('#draftSteps li')).toHaveCount(3);
+  await expect(page.locator('#joinDraft tbody')).toContainText('杭州');
+});

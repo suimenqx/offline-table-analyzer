@@ -26,7 +26,7 @@ for(const multiline of [false,true])test(`100k x 32 CSV ${multiline?'multiline q
     await page.evaluate(async text=>navigator.clipboard.writeText(text),fixture.text);await page.locator('#rawInput').click();
     await phase('paste',()=>page.locator('#rawInput').press('Control+V'));
     const card=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})});
-    await phase('parse-and-preview',async()=>{await page.locator('#parseBtn').click();await expect(card.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 100000');});
+    await phase('parse-and-preview',async()=>{await page.locator('#parseBtn').click();await expect(card.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 100000 行');});
     expect(await page.evaluate(()=>OTA.require('table-registry').TableRegistry.getRaw()[0].rows.length)).toBe(0);
     expect(await card.locator('tbody tr').count()).toBe(100);
     for(const number of [2,3])await phase(`page-${number}`,async()=>{

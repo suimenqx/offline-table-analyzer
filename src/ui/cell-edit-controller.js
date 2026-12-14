@@ -154,7 +154,7 @@ const CellEditController = {
     undo() {
         const edit = CellEditController.editHistory.pop();
         if (!edit) return;
-        if(this._write(edit,edit.previous)) CellEditController.editRedo.push(edit);
+        if(this._write(edit,edit.previous)) { CellEditController.editRedo.push(edit); Toast.show('已撤销单元格修改'); }
         CellEditController._updateButtons();
         dispatch('preview:renderRequested', {});
     },
@@ -162,7 +162,7 @@ const CellEditController = {
     redo() {
         const edit = CellEditController.editRedo.pop();
         if (!edit) return;
-        if(this._write(edit,edit.next)) CellEditController.editHistory.push(edit);
+        if(this._write(edit,edit.next)) { CellEditController.editHistory.push(edit); Toast.show('已重做单元格修改'); }
         CellEditController._updateButtons();
         dispatch('preview:renderRequested', {});
     },

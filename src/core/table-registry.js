@@ -208,6 +208,10 @@ const TableRegistry = {
         const tables = this.getQueryTables();
         return Joiner.stats(tables,cfg,views,[],{samples,execution:QueryService.joinExecution(tables,views)});
     },
+    findCell(cfg,signal) {
+        if(this.isBackground()) return BackgroundService.joinRequest('findCell',this.getBackgroundInput(),cfg,false,signal);
+        return QueryService.findCell({rawTables:this.getQueryTables(),globalViews:Store.getViews(),ui:Store.getActiveUI()},cfg);
+    },
     inspectJoin(cfg, signal, steps=[]) {
         const views = Store.getViews().concat(steps);
         if(this.isBackground()) return BackgroundService.joinRequest('inspectJoin',{...this.getBackgroundInput(),globalViews:views},cfg,false,signal);

@@ -32,13 +32,13 @@ test('场景1+2：两卡同名同结构 10 万行 CSV 拼接 20 万行、显隐�
   // 卡 A：粘贴 + 解析
   await paste(page, fixture.text);await parse(page);
   const tableA=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})});
-  await expect(tableA.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 100000',{timeout:30000});
+  await expect(tableA.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 100000 行',{timeout:30000});
   // 新增卡片 B：粘贴 + 解析（独立解析策略）
   await page.locator('#addCardBtn').click();
   await expect(cardList(page)).toHaveCount(2);
   await paste(page, fixture.text);await parse(page);
   // 表池 = 拼接 20 万行（同名同结构直接拼接，不去重）
-  await expect(tableA.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 200000',{timeout:30000});
+  await expect(tableA.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 200000 行',{timeout:30000});
   await expect(page.locator('#datasetSummary')).toContainText('显示 2/2 张卡片');
   // 导出全量 Excel 读回 20 万行 + 表头
   const downloading=page.waitForEvent('download');
@@ -49,11 +49,11 @@ test('场景1+2：两卡同名同结构 10 万行 CSV 拼接 20 万行、显隐�
   expect(rows).toHaveLength(200001);
   // 场景 2：隐藏卡 B → 表池回落 10 万行
   await cardList(page).nth(1).locator('[data-card-act="visible"]').click();
-  await expect(tableA.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 100000',{timeout:30000});
+  await expect(tableA.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 100000 行',{timeout:30000});
   await expect(page.locator('#datasetSummary')).toContainText('显示 1/2 张卡片');
   // 恢复可见 → 回 20 万行
   await cardList(page).nth(1).locator('[data-card-act="visible"]').click();
-  await expect(tableA.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 200000',{timeout:30000});
+  await expect(tableA.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 200000 行',{timeout:30000});
   expect(errors).toEqual([]);
 });
 
@@ -68,7 +68,7 @@ test('场景3：同名不同结构卡并列显示，互不合并',async({page,co
   // 表池并列：拼接表 + 限定名表
   await expect(page.locator('.table-title',{hasText:'CSV Table 1 (数据段 2)'})).toBeVisible();
   const first=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})}).first();
-  await expect(first.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 2');
+  await expect(first.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 2 行');
   // 隐藏基础卡 → 限定名表仍在（范围控制只影响来源）
   await cardList(page).nth(0).locator('[data-card-act="visible"]').click();
   await expect(page.locator('.table-container')).toHaveCount(1); // 等待表池完成更新，而非读取旧 DOM
@@ -256,11 +256,11 @@ test('场景5：粘贴落选中卡 + 新增卡片流',async({page,context})=>{
   await paste(page, 'id,name\n2,乙');await parse(page);
   await expect(page.locator('.table-title',{hasText:/^CSV Table 1$/}).first()).toBeVisible();
   const first=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})}).first();
-  await expect(first.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 2');
+  await expect(first.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 2 行');
   // 选中卡 A：粘贴替换其内容
   await cardList(page).nth(0).click();
   await paste(page, 'id,name\n3,丙');await parse(page);
-  await expect(first.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 2');
+  await expect(first.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 2 行');
 });
 
 test('场景6：浏览器重启恢复多卡工作区',async({page,context})=>{
@@ -277,5 +277,5 @@ test('场景6：浏览器重启恢复多卡工作区',async({page,context})=>{
   await expect(page.locator('#datasetSummary')).toContainText('显示 1/2 张卡片');
   await parse(page); // 重开后解析（autoParse 持久化为关闭）
   const first=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})}).first();
-  await expect(first.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 1');
+  await expect(first.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 1 行');
 });

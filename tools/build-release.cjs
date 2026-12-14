@@ -74,6 +74,7 @@ const MODULES = [
   ['ui/tab-controller.js',        'tab bar drag/drop/rename'],
   ['ui/keyboard-controller.js',    'global keyboard shortcuts'],
   ['ui/export-controller.js',     'file exports and workspace backup'],
+  ['ui/preview-workbench.js',     'table navigation, grid actions and find'],
   ['ui/app.js',                   'application orchestration and UI'],
 
   // ── Bootstrap ──

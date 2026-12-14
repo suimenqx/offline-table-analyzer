@@ -20,7 +20,13 @@ const LEGACY_STORE_KEYS = ['ota_v20_workspace','v16_4_store'];
 const MAX_IMPORT_BYTES = 128 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 256 * 1024 * 1024;
 const COPY_FORMATS = Object.freeze(['default', 'csv', 'markdown', 'ascii', 'json', 'json-inline', 'json-expanded', 'lua-inline', 'lua-expanded']);
+const exactFilters = new WeakMap(), clearedFilters = new WeakMap(), savedViews = new WeakMap();
 const previewSorts = new WeakMap();
+function resetPreviewState(doc) {
+    previewSorts.delete(doc);
+    clearedFilters.delete(doc);
+    exactFilters.delete(doc);
+}
 
 function updateViewSettings(card, previous, next, rawNames) {
     const ui = card?.ui;
@@ -346,11 +352,13 @@ const Store = {
         return {views:kept,enabledViews,previous};
     },
     /** 组合后的活动卡片 UI：卡片自身 ui + 工程级 enabledViews（窗口路径与后台路径共用的组合点） */
+    canUndoFilters() { return clearedFilters.has(this.curr()); },
     getActiveUI() {
         const card = this.curr();
         const project = this.getActiveProject();
         return Object.assign(this.createDefaultUI(), card?.ui, {
             enabledViews:project?.enabledViews || [],
+            valueFilters:exactFilters.get(card) || {},
             tableSorts:Object.fromEntries(previewSorts.get(card) || []),
         });
     },
@@ -1311,7 +1319,7 @@ const Store = {
                 doc.sourceRevision = (doc.sourceRevision || 0) + 1;
                 doc.lastParse = null;
                 doc.ui.cellEdits = {};
-                previewSorts.delete(doc);
+                resetPreviewState(doc);
                 if(format !== null) doc.ui.importFormat = format || 'auto';
                 if(headerMode !== null) doc.ui.importHeaderMode = headerMode || 'auto';
                 // Default true when text is unchanged; allow explicit false to force clear.
@@ -1359,8 +1367,9 @@ const Store = {
                 if(!doc) return false;
                 this.normalizeDoc(doc, this.state.docs.indexOf(doc));
                 const key = payload && payload.key;
-                if(!key || key === 'cellEdits' || key === 'tableSorts') return false;
-                if((key === 'importFormat' || key === 'importHeaderMode') && doc.ui[key] !== payload.value) previewSorts.delete(doc);
+                if(!key || key === 'cellEdits' || key === 'tableSorts' || key === 'valueFilters') return false;
+                if(['globalFilter','columnFilters','onlyHighlighted','rules'].includes(key)) clearedFilters.delete(doc);
+                if((key === 'importFormat' || key === 'importHeaderMode') && doc.ui[key] !== payload.value) resetPreviewState(doc);
                 doc.ui[key] = payload.value;
                 this.scheduleSave();
                 this._notify('ui:changed', { docId:doc.id, key, value:doc.ui[key] });
@@ -1375,6 +1384,7 @@ const Store = {
                 const field = payload && payload.field;
                 if(!table || !field) return false;
                 if(!doc.ui.rules[table]) doc.ui.rules[table] = {};
+                if(field==='filter') clearedFilters.delete(doc);
                 doc.ui.rules[table][field] = payload.value;
                 this.scheduleSave();
                 this._notify('filter:changed', { scope:'table', table, field, value:payload.value });
@@ -1383,6 +1393,41 @@ const Store = {
             }
 
             // ── Filters ──
+            case 'filter:value':
+            case 'filter:reset':
+            case 'filter:undoReset': {
+                const doc=this.curr();
+                if(!doc) return false;
+                const ui=doc.ui, values=exactFilters.get(doc) || {};
+                if(action==='filter:value') {
+                    const {table,column,value,exclude}=payload;
+                    const next={...values[table]};
+                    if(value===undefined) delete next[column];
+                    else Object.defineProperty(next,column,{value:{value:String(value),exclude:!!exclude},enumerable:true,configurable:true});
+                    exactFilters.set(doc,{...values,[table]:next});
+                    ui.tablePages={...ui.tablePages,[table]:1};
+                } else if(action==='filter:reset') {
+                    const {globalFilter,columnFilters,onlyHighlighted,tablePages}=ui;
+                    const filters=Object.entries(ui.rules || {}).map(([name,r])=>[name,r.filter]);
+                    clearedFilters.set(doc,{globalFilter,columnFilters,onlyHighlighted,tablePages:{...tablePages},filters,values});
+                    for(const rule of Object.values(ui.rules || {})) rule.filter='';
+                    Object.assign(ui,{globalFilter:'',columnFilters:{},onlyHighlighted:false,tablePages:{}});
+                    exactFilters.delete(doc);
+                } else {
+                    const previous=clearedFilters.get(doc);
+                    if(!previous) return false;
+                    const {values,filters,...settings}=previous;
+                    for(const [name,value] of filters) if(ui.rules[name]) ui.rules[name].filter=value;
+                    exactFilters.set(doc,values);
+                    Object.assign(ui,settings);
+                }
+                if(action!=='filter:reset') clearedFilters.delete(doc);
+                this.save();
+                this._notify('ui:changed',{replaced:true});
+                this._notify('filter:changed',{scope:'table'});
+                this._notify('state:changed',{changed:['query']});
+                return true;
+            }
             case 'filter:global': {
                 const value = payload && payload.value ? String(payload.value) : '';
                 const result = this.transition('ui:set', { key:'globalFilter', value });
@@ -1450,6 +1495,9 @@ const Store = {
                 if(!doc) return false;
                 const nextFilters = JSON.parse(JSON.stringify(doc.ui.columnFilters || {}));
                 delete nextFilters[table];
+                const values={...exactFilters.get(doc)};
+                delete values[table];
+                exactFilters.set(doc,values);
                 this.transition('ui:set', { key:'columnFilters', value:nextFilters });
                 this._notify('filter:changed', { scope: 'column', table, column: null, value: '' });
                 return true;
@@ -1532,7 +1580,7 @@ const Store = {
                     : 'auto';
                 if(doc.ui.importFormat !== format) {
                     doc.ui.importFormat = format;
-                    previewSorts.delete(doc);
+                    resetPreviewState(doc);
                     this.scheduleSave();
                     this._notify('ui:changed', { docId:doc.id, key:'importFormat', value:doc.ui.importFormat });
                     this._notify('state:changed', { changed:['ui'] });
@@ -1550,7 +1598,7 @@ const Store = {
                     : 'auto';
                 if(doc.ui.importHeaderMode !== mode) {
                     doc.ui.importHeaderMode = mode;
-                    previewSorts.delete(doc);
+                    resetPreviewState(doc);
                     this.scheduleSave();
                     this._notify('ui:changed', { docId:doc.id, key:'importHeaderMode', value:doc.ui.importHeaderMode });
                     this._notify('state:changed', { changed:['ui'] });
@@ -1602,7 +1650,7 @@ const Store = {
                 const {importFormat, importHeaderMode} = doc.ui;
                 doc.ui = Object.assign(this.createDefaultUI(), payload.ui);
                 this.normalizeDoc(doc, this.state.docs.indexOf(doc));
-                if(importFormat !== doc.ui.importFormat || importHeaderMode !== doc.ui.importHeaderMode) previewSorts.delete(doc);
+                if(importFormat !== doc.ui.importFormat || importHeaderMode !== doc.ui.importHeaderMode) resetPreviewState(doc);
                 this.save();
                 this._notify('ui:changed', { docId:doc.id, replaced:true });
                 this._notify('state:changed', { changed:['ui'] });
@@ -1634,6 +1682,21 @@ const Store = {
                 this._notify('state:changed', { changed:['views'] });
                 return project.views;
             }
+            case 'view:undoSave': {
+                const project=this.getActiveProject(), snapshot=savedViews.get(project);
+                if(!snapshot || snapshot.until<Date.now() || project.views!==snapshot.current ||
+                    JSON.stringify(project.enabledViews)!==snapshot.enabled) return false;
+                savedViews.delete(project);
+                if(snapshot.previous && snapshot.previous!==snapshot.name) {
+                    for(const id of project.cardIds) updateViewSettings(this.getCard(id),snapshot.name,snapshot.previous,snapshot.rawNames);
+                }
+                project.views=snapshot.views;
+                project.enabledViews=snapshot.enabledViews;
+                this.save();
+                this._notify('views:changed',{views:project.views.slice(),enabledViews:project.enabledViews.slice()});
+                this._notify('state:changed',{changed:['views']});
+                return true;
+            }
             case 'view:upsert': {
                 const view = payload && payload.view;
                 if(!view || typeof view !== 'object' || !view.view) return false;
@@ -1644,6 +1707,9 @@ const Store = {
                 if(plan.previous && plan.previous !== view.view) {
                     for(const id of project.cardIds) updateViewSettings(this.getCard(id), plan.previous, view.view, payload.rawNames || []);
                 }
+                if(payload.allowUndo) savedViews.set(project,{until:Date.now()+15000,current:plan.views,
+                    views:project.views,enabledViews:project.enabledViews,enabled:JSON.stringify(plan.enabledViews),
+                    previous:plan.previous,name:view.view,rawNames:payload.rawNames || []});
                 project.views = plan.views;
                 project.enabledViews = plan.enabledViews;
                 this.save();

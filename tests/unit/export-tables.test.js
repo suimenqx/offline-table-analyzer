@@ -90,3 +90,14 @@ describe('QueryService Excel table contract', () => {
     });
   }
 });
+
+it('单表导出和跨页定位沿用筛选、投影及精确排除',()=>{
+  input.ui.globalFilter='';
+  input.ui.valueFilters={Orders:{status:{value:'hold',exclude:true}}};
+  const sheets=QueryService.getExportTables(input,'preview',{rawTable:'Orders'});
+  assert.deepEqual(sheets.map(s=>s.name),['Orders']);
+  assert.equal(sheets[0].rows.length,2);
+  assert.deepEqual(QueryService.findCell(input,{table:'Orders',text:'003'}),{row:1,column:sheets[0].headers.indexOf('id'),page:2});
+  input.ui.valueFilters.Orders.status.exclude=false;
+  assert.equal(QueryService.findCell(input,{table:'Orders',text:'003'}),null);
+});

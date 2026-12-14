@@ -50,7 +50,7 @@ test('100,000-row CSV detection, Worker paging, off-page undo, copy, filtering a
   await page.evaluate(async text=>navigator.clipboard.writeText(text),fixture.text);
   await page.locator('#rawInput').click();await page.locator('#rawInput').press('Control+V');await page.locator('#parseBtn').click();
   const card=page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^CSV Table 1$/})});
-  await expect(card.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 100000',{timeout:30000});
+  await expect(card.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 100000 行',{timeout:30000});
   expect(await page.evaluate(()=>{
     const registry=OTA.require('table-registry').TableRegistry;
     return {format:registry.getFormat(),rows:registry.getRaw()[0].rows.length,total:registry.getRaw()[0].rowCount};
@@ -77,7 +77,7 @@ test('100,000-row CSV detection, Worker paging, off-page undo, copy, filtering a
   expect(rows[101][31]).toBe('changed\nsecond line');expect(rows[100000][0]).toBe(100000);expect(rows[100000][31]).toBe(fixture.note);
   await page.locator('#sidebarConfigTabBtn').click();await page.locator('.acc-item[data-acc="rules"] .acc-head').click();
   await page.locator('#globalFilter').fill('ID<=125');
-  await expect(card.locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText('Show: 125');
+  await expect(card.locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText('显示 125 行');
   const filteredPromise=page.waitForEvent('download');await page.locator('#exportPrevBtn').click();
   const filteredFile=testInfo.outputPath('filtered-csv.xlsx');await (await filteredPromise).saveAs(filteredFile);
   const filtered=await readSheet(filteredFile,'CSV Table 1');expect(filtered).toHaveLength(126);expect(filtered[101][31]).toBe('changed\nsecond line');
@@ -145,7 +145,7 @@ test('offline release preserves large original, corrections, export and browser 
     const page=context.pages()[0];await page.goto(pathToFileURL(filename).href);return page;
   };
   const wide=page=>page.locator('.table-container').filter({has:page.locator('.table-title',{hasText:/^Wide$/})});
-  const waitRows=(page,count)=>expect(wide(page).locator('.meta-tag').filter({hasText:/^Show:/})).toHaveText(`Show: ${count}`,{timeout:30000});
+  const waitRows=(page,count)=>expect(wide(page).locator('.meta-tag').filter({hasText:/^显示 /})).toHaveText(`显示 ${count} 行`,{timeout:30000});
   try {
     let page=await open();
     const errors=[];page.on('pageerror',error=>errors.push(String(error)));

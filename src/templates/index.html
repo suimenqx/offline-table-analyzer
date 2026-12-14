@@ -90,7 +90,7 @@
                         </div>
                         <p id="sourcePreviewNotice" class="source-help" role="status" aria-live="polite" hidden></p>
                         <div id="sourcePreviewActions" class="source-preview-actions" hidden>
-                            <button class="sm text-button" id="undoSourceEditBtn" type="button" hidden>撤销上次修改</button>
+                            <button class="sm text-button" id="undoSourceEditBtn" type="button" hidden>撤销原文修改</button>
                         </div>
                         <span id="sourceEditFeedback" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>
                         <div class="source-options">
@@ -137,6 +137,11 @@
                     </div>
                     <input type="search" id="fieldFinder" placeholder="字段名或表名.字段名" autocomplete="off">
                     <div class="field-hint"><span>选择字段进行筛选</span><span>选择字段加入或移出草稿</span></div>
+                    <div class="field-tools">
+                        <select id="fieldScope" aria-label="字段范围"><option value="">全部字段</option><option value="picked">已选字段</option><option value="filtered">已筛选</option></select>
+                        <button id="clearFieldSearch" class="sm ghost" type="button">清空搜索</button>
+                        <button id="useFieldMatches" class="sm ghost" type="button" hidden>只显示匹配列</button>
+                    </div>
                     <div id="fieldMatches"></div>
                     <small id="fieldCount" role="status"></small>
                 </section>
@@ -341,6 +346,7 @@
                 </div>
                 <button class="sm text-button" id="toggleSidebarMobileBtn" aria-controls="sidebar" aria-expanded="true" type="button">数据与规则</button>
             </div>
+            <button type="button" class="sm ghost" id="undoJoinSave" hidden>撤销保存 JOIN</button>
             <div class="active-filter-chips" id="activeFilterChips" aria-label="当前活动过滤和视图"></div>
         </div>
         <nav id="tableNav" aria-label="预览表导航" hidden>
@@ -388,6 +394,12 @@
                 <div id="draftFields" role="group" aria-label="可选字段"></div>
             </div>
         </section>
+        <div id="gridMenu" role="group" aria-label="表格操作" hidden></div>
+        <form id="gridFind" hidden>
+            <input type="search" aria-label="在当前表查找" placeholder="查找本表全部页" autocomplete="off">
+            <button type="button" id="findPrevious">上一个</button><button>下一个</button>
+            <output aria-live="polite"></output><button id="closeFind" type="button">关闭</button>
+        </form>
         <div class="preview-area" id="previewArea" aria-live="polite"></div>
         <footer class="statusbar">
             <div class="statusbar-group">
@@ -510,7 +522,7 @@
                             <option value="full">保留两表全部记录 · FULL</option>
                             <option value="semi">匹配的左表记录只显示一次 · SEMI</option>
                         </select>
-                        <span id="jeTypeHint"></span>
+                        <span id="jeTypeHint"></span><span id="jeScopeCounts"></span>
                     </div>
                     <div class="join-section-head">
                         <h4 id="jeKeys" tabindex="-1">匹配字段 <small id="jeRelHint"></small></h4>

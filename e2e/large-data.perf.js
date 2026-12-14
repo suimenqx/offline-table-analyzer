@@ -95,7 +95,7 @@ for (const sample of cases) {
       };
     });
     const wideCard = page.locator('#previewArea .table-container').filter({ has: page.locator('.table-title', { hasText: /^Wide$/ }) });
-    const expectWideCount = count => expect(wideCard.locator('.meta-tag').filter({ hasText: /^Show:/ })).toHaveText(`Show: ${count}`);
+    const expectWideCount = count => expect(wideCard.locator('.meta-tag').filter({ hasText: /^显示 / })).toHaveText(`显示 ${count} 行`);
     const exportFile = async (button, filename) => {
       const pending = page.waitForEvent('download');
       await page.locator(button).click();
@@ -239,7 +239,7 @@ for (const sample of cases) {
             started = performance.now();
             await editor.getByRole('button',{name:'保存并查看'}).click();
             const joined = page.locator('#previewArea .table-container').filter({ hasText: 'JOIN:BenchmarkJoin' });
-            await expect(joined.locator('.meta-tag').filter({ hasText: /^Show:/ })).toHaveText('Show: 200000');
+            await expect(joined.locator('.meta-tag').filter({ hasText: /^显示 / })).toHaveText('显示 200000 行');
             await expect(joined).toContainText('Label1_a');
             timing.savedResultMs = performance.now() - started;
             report.observations.push(timing);

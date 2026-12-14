@@ -301,3 +301,11 @@ The [2026-10-24 sidebar baseline](../testing/sidebar-simplification-baseline.md)
 - Virtual scrolling, Arrow/SQL engines, external-memory queries, and streaming XLSX; the product remains a bounded single-file offline workbench. Local Workers and IndexedDB are included by the 22.1 ADR.
 
 These remain deferred in the roadmap while schema 22 and its supported migration paths remain in place.
+
+### 桌面预览与关联工作流
+
+- 切换表时恢复页码、滚动位置、字段搜索和有效选区。可按字段名或表名搜索，按选择或筛选状态缩小范围。表头拖动沿用显示列顺序。冻结列和显示别名只影响本次预览。
+- 单元格支持精确包含和排除，按显示文本区分大小写，空值可匹配。这类条件只在当前页面会话生效。清空筛选保留高亮规则和列顺序，重新设置筛选前可撤销。表内查找按当前排序和显示列跨页循环。
+- 原表与关联结果可分别导出当前表的所有匹配行及显示列。单独查看某表不改变工作区导出范围。
+- JOIN 使用完整来源，显示预览和来源行数。多表草稿可逐步核对匹配、修改条件、删除步骤和撤销。删除导致下游缺键时必须显式指定替代字段。保存后 15 秒内可撤销最近一次未被后续视图变化覆盖的保存。
+- 2K 验收覆盖 2560 × 1440 与 125% 缩放对应的 2048 × 1152 CSS 像素，同时保留窄窗口回退。

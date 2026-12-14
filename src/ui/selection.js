@@ -59,6 +59,15 @@ const Select = {
             this.selectAll(table);
         });
     },
+    snapshot(table) {
+        return this.tableEl===table && this.start && this.end ? [this.start,this.end] : null;
+    },
+    restore(table,range) {
+        if(!range?.every(({r,c})=>this.findVisualCell(table,r,c))) return;
+        this.tableEl=table;
+        [this.start,this.end]=range.map(point=>({...point,idx:+table.dataset.idx}));
+        this.draw();
+    },
     getCoord(td) {
         return {
             idx: +td.closest('table').dataset.idx,

@@ -5,7 +5,7 @@ const raw=name=>JSON.stringify([{id:'1',name},{id:'2',name}]);
 async function parse(page,text,total) {
   await page.locator('#rawInput').fill(text);
   await page.locator('#parseBtn').click();
-  await expect(page.locator('.meta-tag').filter({hasText:/^Show:/}).first()).toHaveText(`Show: ${total}`);
+  await expect(page.locator('.meta-tag').filter({hasText:/^显示 /}).first()).toHaveText(`显示 ${total} 行`);
 }
 async function titles(page) {return cards(page).locator('.data-card-title').allTextContents();}
 async function storedTitles(page) {
@@ -81,7 +81,7 @@ test('拖拽预览让位但不写入顺序，Escape 取消，落下才提交并�
   await expect(cards(page).last()).toBeFocused();
   await expect(cards(page).nth(1)).toHaveClass(/active/);
   await expect(page.locator('#rawInput')).toHaveValue(raw('C'));
-  await expect(page.locator('.meta-tag').filter({hasText:/^Show:/}).first()).toHaveText('Show: 6');
+  await expect(page.locator('.meta-tag').filter({hasText:/^显示 /}).first()).toHaveText('显示 6 行');
 });
 
 test('真实后台解析时显示忙碌状态，完成或失败后清除；减少动态不旋转',async({page})=>{

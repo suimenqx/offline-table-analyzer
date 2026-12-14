@@ -75,6 +75,7 @@ const WorkerRuntime = {
                 const {rawTables,globalViews} = queryInput(payload);
                 return Joiner.stats(rawTables,payload.cfg,globalViews,[],{samples:payload.samples,execution:QueryService.joinExecution(rawTables,globalViews)});
             },
+            findCell(payload) { return QueryService.findCell(queryInput(payload),payload.cfg); },
             inspectJoin(payload) {
                 const {rawTables,globalViews} = queryInput(payload);
                 return Joiner.inspect(rawTables,payload.cfg,globalViews,[],{samples:true,execution:QueryService.joinExecution(rawTables,globalViews)});
@@ -124,6 +125,7 @@ const WorkerRuntime = {
                     } else if(kind==='excel') {
                         const bytes=session.excel(payload);port.postMessage({id,value:new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})});return;
                     } else if(kind==='stats')value=session.stats(payload);
+                    else if(kind==='findCell')value=session.findCell(payload);
                     else if(kind==='inspectJoin')value=session.inspectJoin(payload);
                     else if(kind==='suggestKeys')value=session.suggestKeys(payload);
                     else if(kind==='checkViewBudget')value=session.checkViewBudget(payload);

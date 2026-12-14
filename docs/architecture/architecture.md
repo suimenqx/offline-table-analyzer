@@ -366,3 +366,11 @@ Node unit and integration tests use the built-in test runner under `tests/`:
 `npm test` builds the release and runs the Node suite. `npm run test:e2e` builds the same release and runs the browser suite. `npm run test:coverage` writes an LCOV report for the Node suite. CI runs Node tests across versions 20, 22, and 24, Chromium E2E, coverage reporting, and both release and architecture validation.
 
 Browser coverage currently targets Chromium; WebKit/Safari clipboard and download behavior remains a separate compatibility target.
+
+### Preview navigation and multi-step JOIN editing
+
+The Window-only `preview-workbench` module owns the grid menu, table navigation, find controls, and transient visual state. The manifest loads it after the controllers it uses and before App. App captures the outgoing DOM before replacement and restores it after table construction. This keeps element lifetimes out of Store and table construction in TableBuilder. Selection validates the visual range on restoration. A card revision separates unrelated source data, and a query and page signature gates range reuse.
+
+Exact cell predicates are transient Store commands, independent of the persisted text and regular-expression column filters. FilterEngine evaluates both on the original columns before projection. The query signature includes both kinds of predicates. Find scans the ordered projected index and returns coordinates only, via the same QueryService implementation on Window and Worker. A raw table export narrows the query to that table and disables view inclusion. It retains every matching page.
+
+JoinEditor edits managed dependencies in the draft. Replacing an intermediate step copies the changed path with new ids and remaps downstream fields by output position. Other saved views retain their original dependencies. Deletion requires confirmation and explicit replacement for a lost downstream key. Store commits the final view and required dependencies together, using its existing orphan pruning. A short-lived undo snapshot belongs to the active project and checks for intervening view changes. No transient snapshots enter the workspace file.

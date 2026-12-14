@@ -77,7 +77,9 @@ const ViewManager = {
             }
             const idx = Store.getViews().findIndex(x => x.view === nv.view);
             if (idx > -1) {
-                if (confirm(`视图 "${nv.view}" 已存在，是否覆盖？\n确定=覆盖 | 取消=自动改名`)) {
+                const affected=Store.getDependentViews([nv.view],TableRegistry.getAvailableRawTables().map(t=>t.name));
+                const impact=affected.length ? '覆盖后将重新计算 '+affected.join('、')+'。\n' : '';
+                if (confirm(impact+`视图 "${nv.view}" 已存在，是否覆盖？\n确定=覆盖 | 取消=自动改名`)) {
                     nv.createdAt = Store.getViews()[idx].createdAt || nv.createdAt;
                     dispatch('view:upsert', { index:idx, view:nv });
                 } else {

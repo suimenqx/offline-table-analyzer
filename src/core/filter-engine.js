@@ -234,6 +234,10 @@ const FilterEngine = {
         const allColumns = indexes.length === table.headers.length && indexes.every((col, i) => col === i);
         const headerMap = this.buildHeaderMap(table.headers);
         const filters = [globalFilter, rules.filter].filter(Boolean).map(rule => compileRule(rule, headerMap));
+        for(const [column,rule] of Object.entries(ui.valueFilters?.[table.name] || {})) {
+            const i=table.headers.indexOf(column);
+            if(i>=0) filters.push(row=>(String(row[i] ?? '')===rule.value)!==!!rule.exclude);
+        }
         filters.push(...columnTests(table.headers, ui.columnFilters?.[table.name]));
         const highlight = enableHighlight !== false && rules.hl ? compileRule(rules.hl, headerMap) : null;
         const matches = filters.length || onlyHighlighted ? [] : null;
